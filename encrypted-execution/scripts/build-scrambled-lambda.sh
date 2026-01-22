@@ -3,12 +3,12 @@
 
 copy_dependencies() {
         cp -n $PHP_EXEC/php $PHP_EXEC/s_php
-        cp -n $PHP_EXEC/s_php $ENCRYPTED_EXECUTION_PATH
-        cp -n $PHP_SRC_PATH/ext/phar/phar.php $ENCRYPTED_EXECUTION_PATH
-        cp -n $PHP_SRC_PATH/Zend/zend_language_scanner.l $ENCRYPTED_EXECUTION_PATH
-        cp -n $PHP_SRC_PATH/Zend/zend_language_parser.y $ENCRYPTED_EXECUTION_PATH
+        cp -n $PHP_EXEC/s_php $$ENCRYPTED_EXECUTION_PATH
+        cp -n $PHP_SRC_PATH/ext/phar/phar.php $$ENCRYPTED_EXECUTION_PATH
+        cp -n $PHP_SRC_PATH/Zend/zend_language_scanner.l $$ENCRYPTED_EXECUTION_PATH
+        cp -n $PHP_SRC_PATH/Zend/zend_language_parser.y $$ENCRYPTED_EXECUTION_PATH
 
-
+    
 }
 
 reset_php() {
@@ -24,7 +24,7 @@ transform_lambda() {
 
 copy_dependencies
 
-if [[ "$MODE" == "encrypted" || -f $ENCRYPTED_EXECUTION_PATH ]]; then
+if [[ "$MODE" == "encrypted" || -f $$ENCRYPTED_EXECUTION_PATH ]]; then
 
         echo "===================== ENCRYPTED EXECUTION ENABLED =========================="
         echo "Setting up Encrypted Execution...."
@@ -38,7 +38,7 @@ if [[ "$MODE" == "encrypted" || -f $ENCRYPTED_EXECUTION_PATH ]]; then
 	cd $PHP_SRC_PATH;
         make -o ext/phar/phar.php install;
 
-        cd $ENCRYPTED_EXECUTION_PATH;
+        cd $$ENCRYPTED_EXECUTION_PATH;
 
         echo "Transforming lambda files..."
         transform_lambda
