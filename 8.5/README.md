@@ -26,6 +26,68 @@ This directory contains PHP 8.5.2 with complete Encrypted Execution support, inc
 - **Incremental compilation**: Preserves .o files for fast rebuilds (~40 seconds)
 - **PEAR handled correctly**: Installed with vanilla PHP, transformed after scrambling
 
+## Quick Start: Running Your PHP Website
+
+This container works exactly like standard PHP Docker images. Simply mount your PHP application to `/var/www/html`:
+
+### Simple PHP Site
+
+```bash
+docker run --rm -v ./my-php-app:/var/www/html -p 8080:80 encrypted-php:8.5-apache
+```
+
+### With Scrambling Enabled (Production)
+
+```bash
+docker run --rm -e SCRAMBLE_ON_START=true -v ./my-php-app:/var/www/html -p 8080:80 encrypted-php:8.5-apache
+```
+
+**First startup**: ~100 seconds for scrambling
+**Subsequent starts**: Instant (without `SCRAMBLE_ON_START`)
+
+### WordPress Example
+
+```bash
+docker run --rm -v ./wordpress:/var/www/html -p 8080:80 encrypted-php:8.5-apache
+```
+
+### Laravel Example
+
+```bash
+docker run --rm -v ./my-laravel-app:/var/www/html -p 8080:80 encrypted-php:8.5-apache
+```
+
+### Test with phpinfo
+
+```bash
+echo "<?php phpinfo(); ?>" > index.php
+docker run --rm -v ./index.php:/var/www/html/index.php -p 8080:80 encrypted-php:8.5-apache
+```
+
+Visit `http://localhost:8080` to see PHP information.
+
+### Docker Compose Example
+
+```yaml
+services:
+  web:
+    image: encrypted-php:8.5-apache
+    ports:
+      - "8080:80"
+    volumes:
+      - ./my-php-app:/var/www/html
+    environment:
+      - SCRAMBLE_ON_START=false  # Set to 'true' for production
+    depends_on:
+      - db
+
+  db:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: example
+      MYSQL_DATABASE: myapp
+```
+
 ## Directory Structure
 
 ```
