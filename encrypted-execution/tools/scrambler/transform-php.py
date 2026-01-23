@@ -10,50 +10,25 @@ import json
 import re
 import sys
 
-def transform_php_file(input_file, output_file, dict_file):
-    """Transform a PHP file using the token dictionary."""
-
-    # Load dictionary
-    try:
-        with open(dict_file, 'r') as f:
-            dictionary = json.load(f)
-    except FileNotFoundError:
-        print(f"Error: Dictionary file not found: {dict_file}", file=sys.stderr)
-        return False
-    except json.JSONDecodeError:
-        print(f"Error: Invalid JSON in dictionary file", file=sys.stderr)
-        return False
-
-    # Read input file
-    try:
-        with open(input_file, 'r') as f:
-            content = f.read()
-    except FileNotFoundError:
-        print(f"Error: Input file not found: {input_file}", file=sys.stderr)
-        return False
+def transform_php_section(php_code, dictionary, symbol_dict):
+    """Transform a single PHP code section using the dictionary."""
 
     # First pass: Transform multi-character keywords (word-boundary safe)
     for original, scrambled in dictionary.items():
         if len(original) > 1:
-            # Use word boundaries to match whole words only
-            # This prevents replacing keywords inside variable names or strings
             pattern = r'\b' + re.escape(original) + r'\b'
-            content = re.sub(pattern, scrambled, content)
+            php_code = re.sub(pattern, scrambled, php_code)
 
     # Second pass: Transform single-character symbols (NOT inside strings)
-    # We need to avoid transforming inside quoted strings
-    symbol_dict = {k: v for k, v in dictionary.items() if len(k) == 1}
-
     if symbol_dict:
-        # Split content into code and strings, transform only code parts
         result = []
         in_string = False
         string_char = None
         escaped = False
         i = 0
 
-        while i < len(content):
-            char = content[i]
+        while i < len(php_code):
+            char = php_code[i]
 
             # Handle escape sequences
             if escaped:
@@ -85,7 +60,77 @@ def transform_php_file(input_file, output_file, dict_file):
 
             i += 1
 
-        content = ''.join(result)
+        php_code = ''.join(result)
+
+    return php_code
+
+def transform_php_file(input_file, output_file, dict_file):
+    """Transform a PHP file using the token dictionary."""
+
+    # Load dictionary
+    try:
+        with open(dict_file, 'r') as f:
+            dictionary = json.load(f)
+    except FileNotFoundError:
+        print(f"Error: Dictionary file not found: {dict_file}", file=sys.stderr)
+        return False
+    except json.JSONDecodeError:
+        print(f"Error: Invalid JSON in dictionary file", file=sys.stderr)
+        return False
+
+    # Read input file
+    try:
+        with open(input_file, 'r') as f:
+            content = f.read()
+    except FileNotFoundError:
+        print(f"Error: Input file not found: {input_file}", file=sys.stderr)
+        return False
+
+    # Prepare symbol dictionary
+    symbol_dict = {k: v for k, v in dictionary.items() if len(k) == 1}
+
+    # Split content into PHP and non-PHP sections
+    # PHP sections are between <?php...?> or <?...?>
+    # We only transform PHP sections, leave HTML/CSS/JS untouched
+    php_tag_pattern = r'(<\?(?:php)?)(.*?)(\?>)'
+    php_tag_pattern_eof = r'(<\?(?:php)?)(.*?)$'
+
+    result = []
+    last_end = 0
+
+    # Find all PHP sections with closing tags
+    for match in re.finditer(php_tag_pattern, content, re.DOTALL):
+        # Add non-PHP content before this match (HTML/CSS/JS)
+        result.append(content[last_end:match.start()])
+
+        # Transform the PHP section
+        opening_tag = match.group(1)
+        php_code = match.group(2)
+        closing_tag = match.group(3)
+
+        transformed_php = transform_php_section(php_code, dictionary, symbol_dict)
+        result.append(opening_tag + transformed_php + closing_tag)
+
+        last_end = match.end()
+
+    # Check for PHP section without closing tag (goes to EOF)
+    remaining = content[last_end:]
+    match_eof = re.match(php_tag_pattern_eof, remaining, re.DOTALL)
+    if match_eof:
+        # Add any non-PHP content before the opening tag
+        result.append(remaining[:match_eof.start()])
+
+        # Transform the PHP section
+        opening_tag = match_eof.group(1)
+        php_code = match_eof.group(2)
+
+        transformed_php = transform_php_section(php_code, dictionary, symbol_dict)
+        result.append(opening_tag + transformed_php)
+    else:
+        # No more PHP sections, just add remaining content
+        result.append(remaining)
+
+    content = ''.join(result)
 
     # Write output
     try:
