@@ -40,14 +40,3 @@ jobs:
         working-directory: .
         env:
           headsha: ${{ github.sha }}
-      - name: Make Package Public
-        if: success()
-        run: |
-          gh api \
-            --method PATCH \
-            -H "Accept: application/vnd.github+json" \
-            -H "X-GitHub-Api-Version: 2022-11-28" \
-            /orgs/encrypted-execution/packages/container/encrypted-php8.5-apache-debian \
-            -f visibility='public'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
