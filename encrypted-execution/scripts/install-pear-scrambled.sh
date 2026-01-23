@@ -62,13 +62,6 @@ for pear_file in "${pear_files[@]}"; do
     fi
 
     if [ -f "$pear_file" ]; then
-        # Skip files that use type introspection (settype, gettype, etc.)
-        # These files contain type names as data that shouldn't be transformed
-        if echo "$pear_file" | grep -q "XMLParser.php"; then
-            # Don't transform, but count as successful
-            success_count=$((success_count + 1))
-            continue
-        fi
 
         # Backup original if not already backed up
         if [ ! -f "$pear_file.orig" ]; then
@@ -84,6 +77,42 @@ for pear_file in "${pear_files[@]}"; do
 
         if [ $exit_code -eq 0 ]; then
             success_count=$((success_count + 1))
+
+            # Post-process files that use settype() to fix type names
+            # settype() expects vanilla PHP type names, not scrambled ones
+            if echo "$pear_file" | grep -qE "(XMLParser|Getopt|Exception|Generator|System)\.php"; then
+                # Restore PHP type names that settype() expects
+                # Get all scrambled keywords from dictionary and restore type-related ones
+                if [ -f "$DICT_FILE" ]; then
+                    python3 <<PYTHON_SCRIPT
+import json
+import re
+
+# Load the dictionary
+with open("$DICT_FILE") as f:
+    dictionary = json.load(f)
+
+# Read the file
+with open("$pear_file") as f:
+    content = f.read()
+
+# Types that settype() accepts
+valid_types = ["null", "boolean", "bool", "integer", "int", "float", "double", "string", "array", "object", "resource"]
+
+# Restore each type by reversing the transformation
+for orig_type in valid_types:
+    if orig_type in dictionary:
+        scrambled = dictionary[orig_type]
+        # Replace scrambled version with original in string literals only
+        content = re.sub(r"'" + re.escape(scrambled) + r"'", "'" + orig_type + "'", content)
+        content = re.sub(r'"' + re.escape(scrambled) + r'"', '"' + orig_type + '"', content)
+
+# Write back
+with open("$pear_file", "w") as f:
+    f.write(content)
+PYTHON_SCRIPT
+                fi
+            fi
         else
             failed_count=$((failed_count + 1))
             # Capture first error for debugging
