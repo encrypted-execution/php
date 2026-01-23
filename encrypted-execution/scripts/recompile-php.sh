@@ -109,6 +109,14 @@ if [ -f "$DICT_FILE" ]; then
 
     if [ $phar_file_count -gt 0 ]; then
         echo "✓ Transformed $phar_success_count/$phar_file_count PHAR build scripts"
+
+        # Verify transformation by showing transformed content
+        echo ""
+        echo "Verifying phar_object.stub.php transformation:"
+        echo "  Line 5 before transformation (from .vanilla):"
+        sed -n '5p' ext/phar/phar_object.stub.php.vanilla 2>/dev/null || echo "    (no .vanilla file)"
+        echo "  Line 5 after transformation:"
+        sed -n '5p' ext/phar/phar_object.stub.php 2>/dev/null || echo "    (file not found)"
     fi
 fi
 
