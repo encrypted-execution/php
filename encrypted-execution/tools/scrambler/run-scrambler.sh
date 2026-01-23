@@ -28,27 +28,15 @@ echo "Restoring pristine lex/yacc files..."
 cp "$LEX_FILE.pristine" "$LEX_FILE"
 cp "$YACC_FILE.pristine" "$YACC_FILE"
 
-# Run the scrambler
-# Symbol scrambling is DISABLED by default due to complex edge cases with string interpolation
-# Set SCRAMBLE_SYMBOLS=true to enable symbol scrambling
-if [ "${SCRAMBLE_SYMBOLS:-false}" = "true" ]; then
-    echo "Running scrambler with symbol scrambling enabled..."
-    if [ -f "$DICT_FILE" ]; then
-        echo "  Using existing dictionary: $DICT_FILE"
-        /usr/local/bin/php-scrambler --dict="$DICT_FILE" --chars
-    else
-        echo "  Generating new dictionary with symbols"
-        /usr/local/bin/php-scrambler --chars
-    fi
+# Run the scrambler with improved symbol scrambling
+# Symbol scrambling now properly handles PHP string interpolation
+echo "Running scrambler with symbol scrambling enabled..."
+if [ -f "$DICT_FILE" ]; then
+    echo "  Using existing dictionary: $DICT_FILE"
+    /usr/local/bin/php-scrambler --dict="$DICT_FILE" --chars
 else
-    echo "Running scrambler (keywords only, symbols disabled)..."
-    if [ -f "$DICT_FILE" ]; then
-        echo "  Using existing dictionary: $DICT_FILE"
-        /usr/local/bin/php-scrambler --dict="$DICT_FILE"
-    else
-        echo "  Generating new dictionary"
-        /usr/local/bin/php-scrambler
-    fi
+    echo "  Generating new dictionary with symbols"
+    /usr/local/bin/php-scrambler --chars
 fi
 
 echo

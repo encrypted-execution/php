@@ -174,16 +174,57 @@ func permutationGen() {
 		EEWords[char], permutation = permutation[0], permutation[1:]
 	}
 
+	// Helper function to get the matching bracket
+	getMatchingBracket := func(bracket string) string {
+		switch bracket {
+		case "(":
+			return ")"
+		case ")":
+			return "("
+		case "[":
+			return "]"
+		case "]":
+			return "["
+		case "{":
+			return "}"
+		case "}":
+			return "{"
+		default:
+			return ""
+		}
+	}
+
+	// Check if brackets maintain proper pairing
+	// If ( maps to X, then ) must map to the closing counterpart of X
+	checkPairing := func() bool {
+		// For each opening bracket, check if its closing bracket maps correctly
+		pairs := [][]string{{"(", ")"}, {"[", "]"}, {"{", "}"}}
+
+		for _, pair := range pairs {
+			opening := pair[0]
+			closing := pair[1]
+
+			openingMapsTo := EEWords[opening]
+			closingMapsTo := EEWords[closing]
+
+			// Get what the closing should map to based on opening's mapping
+			expectedClosing := getMatchingBracket(openingMapsTo)
+
+			// If opening maps to another opening bracket, closing must map to its pair
+			if expectedClosing != "" && closingMapsTo != expectedClosing {
+				return false
+			}
+		}
+		return true
+	}
+
 	// Avoid problematic mappings:
-	// - Brackets shouldn't map to their counterparts to avoid nesting confusion
-	// - Braces shouldn't map to brackets and vice versa
+	// 1. Brackets shouldn't map to their own counterparts (avoid identity-like confusion)
+	// 2. Brackets must maintain pairing (if [ → (, then ] must → ))
 	problematic := (EEWords["("] == ")" || EEWords[")"] == "(" ||
 		EEWords["["] == "]" || EEWords["]"] == "[" ||
 		EEWords["{"] == "}" || EEWords["}"] == "{" ||
-		EEWords["("] == "[" || EEWords["("] == "]" ||
-		EEWords[")"] == "[" || EEWords[")"] == "]" ||
-		EEWords["{"] == "(" || EEWords["{"] == ")" ||
-		EEWords["}"] == "(" || EEWords["}"] == ")")
+		!checkPairing())
 
 	if problematic {
 		permutationGen()
