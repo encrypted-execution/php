@@ -12,7 +12,7 @@ if [[ "$headsha" == "" ]]; then
 fi
 
 echo "Building image: $image:$headsha"
-docker build -t $image:$headsha .
+docker build -t $image:$headsha -f Dockerfile ../../..
 
 docker tag $image:$headsha $image:latest
 

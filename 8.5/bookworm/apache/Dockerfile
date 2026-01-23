@@ -6,7 +6,7 @@
 # Stage 1: Build the Go scrambler
 FROM golang:1.21-bookworm AS scrambler-builder
 WORKDIR /build
-COPY tools/scrambler/*.go tools/scrambler/go.mod ./
+COPY encrypted-execution/tools/scrambler/*.go encrypted-execution/tools/scrambler/go.mod ./
 RUN go build -o php-scrambler scrambler.go dictionaryHandler.go randomizeString.go
 
 # Stage 2: Main PHP image
@@ -208,23 +208,23 @@ COPY --from=scrambler-builder /build/php-scrambler /usr/local/bin/
 RUN chmod +x /usr/local/bin/php-scrambler
 
 # Copy Python transformer
-COPY tools/scrambler/transform-php.py /usr/local/bin/
+COPY encrypted-execution/tools/scrambler/transform-php.py /usr/local/bin/
 RUN chmod +x /usr/local/bin/transform-php.py
 
 # Copy scripts
-COPY tools/scrambler/run-scrambler.sh $ENCRYPTED_EXECUTION_PATH/
-COPY tools/scrambler/scramble-tokens.sh $ENCRYPTED_EXECUTION_PATH/
-COPY tools/scrambler/transform-php-file.php $ENCRYPTED_EXECUTION_PATH/
-COPY scripts/recompile-php.sh $ENCRYPTED_EXECUTION_PATH/
-COPY scripts/install-pear-scrambled.sh $ENCRYPTED_EXECUTION_PATH/
-COPY scripts/docker-entrypoint.sh /usr/local/bin/
+COPY encrypted-execution/tools/scrambler/run-scrambler.sh $ENCRYPTED_EXECUTION_PATH/
+COPY encrypted-execution/tools/scrambler/scramble-tokens.sh $ENCRYPTED_EXECUTION_PATH/
+COPY encrypted-execution/tools/scrambler/transform-php-file.php $ENCRYPTED_EXECUTION_PATH/
+COPY encrypted-execution/scripts/recompile-php.sh $ENCRYPTED_EXECUTION_PATH/
+COPY encrypted-execution/scripts/install-pear-scrambled.sh $ENCRYPTED_EXECUTION_PATH/
+COPY encrypted-execution/scripts/docker-entrypoint.sh /usr/local/bin/
 
 RUN chmod +x $ENCRYPTED_EXECUTION_PATH/*.sh /usr/local/bin/docker-entrypoint.sh
 
 # Sodium shared module
 RUN /usr/local/bin/php -r "if (extension_loaded('sodium')) { echo 'extension=sodium.so\n'; }" > $PHP_INI_DIR/conf.d/sodium.ini || true
 
-COPY scripts/apache2-foreground /usr/local/bin/
+COPY encrypted-execution/scripts/apache2-foreground /usr/local/bin/
 RUN chmod +x /usr/local/bin/apache2-foreground
 
 WORKDIR /var/www/html
