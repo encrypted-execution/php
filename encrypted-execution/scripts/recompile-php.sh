@@ -7,6 +7,7 @@ set -euo pipefail
 
 PHP_SRC_PATH=${PHP_SRC_PATH:-/usr/src/php}
 ENCRYPTED_EXECUTION_PATH=${ENCRYPTED_EXECUTION_PATH:-/usr/local/encrypted-execution}
+DICT_FILE="/var/lib/encrypted-execution/token-map.json"
 
 echo "=================================================="
 echo "  PHP Encrypted Execution Recompilation"
@@ -62,6 +63,40 @@ fi
 
 cd "$PHP_SRC_PATH"
 
+# Transform PHAR build scripts to use scrambled keywords
+if [ -f "$DICT_FILE" ]; then
+    echo
+    echo "Transforming PHAR build scripts for scrambled PHP..."
+
+    phar_file_count=0
+    phar_success_count=0
+
+    # Find and transform all PHP files in ext/phar
+    while IFS= read -r phar_php_file; do
+        if [ -f "$phar_php_file" ]; then
+            phar_file_count=$((phar_file_count + 1))
+
+            # Backup original
+            if [ ! -f "$phar_php_file.vanilla" ]; then
+                cp "$phar_php_file" "$phar_php_file.vanilla"
+            fi
+
+            # Transform using the dictionary
+            if python3 /usr/local/bin/transform-php.py "$phar_php_file.vanilla" "$phar_php_file" "$DICT_FILE" >/dev/null 2>&1; then
+                phar_success_count=$((phar_success_count + 1))
+            else
+                echo "  Warning: Failed to transform $phar_php_file"
+                # Restore original on failure
+                cp "$phar_php_file.vanilla" "$phar_php_file"
+            fi
+        fi
+    done < <(find ext/phar -name "*.php" -type f 2>/dev/null)
+
+    if [ $phar_file_count -gt 0 ]; then
+        echo "✓ Transformed $phar_success_count/$phar_file_count PHAR build scripts"
+    fi
+fi
+
 # Perform incremental rebuild
 echo
 echo "Starting incremental PHP rebuild..."
@@ -69,6 +104,7 @@ echo "  (This should be fast since most files are already compiled)"
 echo
 
 # Run make with parallel jobs - this will be incremental
+# PHAR scripts are now transformed and will work with scrambled PHP
 make -j "$(nproc)"
 
 # Install the recompiled PHP (skip PEAR to avoid chicken-egg problem)
