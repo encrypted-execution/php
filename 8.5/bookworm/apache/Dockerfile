@@ -214,6 +214,7 @@ RUN chmod +x /usr/local/bin/transform-php.py
 # Copy scripts
 COPY encrypted-execution/tools/scrambler/run-scrambler.sh $ENCRYPTED_EXECUTION_PATH/
 COPY encrypted-execution/tools/scrambler/scramble-tokens.sh $ENCRYPTED_EXECUTION_PATH/
+COPY encrypted-execution/tools/scrambler/patch-lexer-symbols.sh $ENCRYPTED_EXECUTION_PATH/
 COPY encrypted-execution/tools/scrambler/transform-php-file.php $ENCRYPTED_EXECUTION_PATH/
 COPY encrypted-execution/scripts/recompile-php.sh $ENCRYPTED_EXECUTION_PATH/
 COPY encrypted-execution/scripts/install-pear-scrambled.sh $ENCRYPTED_EXECUTION_PATH/

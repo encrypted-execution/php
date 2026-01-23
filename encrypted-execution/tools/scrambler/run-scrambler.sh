@@ -28,8 +28,7 @@ echo "Restoring pristine lex/yacc files..."
 cp "$LEX_FILE.pristine" "$LEX_FILE"
 cp "$YACC_FILE.pristine" "$YACC_FILE"
 
-# Run the scrambler with improved symbol scrambling
-# Symbol scrambling now properly handles PHP string interpolation
+# Run the scrambler with symbol scrambling
 echo "Running scrambler with symbol scrambling enabled..."
 if [ -f "$DICT_FILE" ]; then
     echo "  Using existing dictionary: $DICT_FILE"
@@ -38,6 +37,10 @@ else
     echo "  Generating new dictionary with symbols"
     /usr/local/bin/php-scrambler --chars
 fi
+
+echo
+echo "Patching PHP lexer to recognize scrambled symbols..."
+/usr/local/encrypted-execution/patch-lexer-symbols.sh "$DICT_FILE" "$LEX_FILE"
 
 echo
 echo "Scrambling complete!"
