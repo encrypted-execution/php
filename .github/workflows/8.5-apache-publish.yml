@@ -34,6 +34,7 @@ jobs:
         env:
           headsha: ${{ github.sha }}
       - name: Run Test Suite
+        timeout-minutes: 20
         run: ./test.sh ${{ github.sha }}
         shell: bash
         working-directory: .

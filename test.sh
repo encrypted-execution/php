@@ -78,11 +78,11 @@ echo -e "${YELLOW}[TEST 2]${NC} Running with scrambling enabled..."
 CONTAINER_ID=$(docker run -d -e SCRAMBLE_ON_START=true -v $PWD/examples/simple-php-app:/var/www/html -p 8080:80 ${IMAGE})
 echo "Container started: ${CONTAINER_ID:0:12}"
 
-echo "Waiting for PHP scrambling and recompilation (~100 seconds)..."
+echo "Waiting for PHP scrambling and recompilation (~100-300 seconds)..."
 echo "Progress: "
 
-# Monitor logs for completion
-for i in {1..120}; do
+# Monitor logs for completion (increased timeout for CI environments)
+for i in {1..300}; do
     if docker logs $CONTAINER_ID 2>&1 | grep -q "AH00094: Command line"; then
         echo -e "\n${GREEN}✓${NC} Scrambling and recompilation complete"
         break
@@ -90,8 +90,8 @@ for i in {1..120}; do
     echo -n "."
     sleep 1
 
-    if [ $i -eq 120 ]; then
-        echo -e "\n${RED}✗${NC} Timeout waiting for container to be ready"
+    if [ $i -eq 300 ]; then
+        echo -e "\n${RED}✗${NC} Timeout waiting for container to be ready (300 seconds)"
         docker logs $CONTAINER_ID
         docker stop $CONTAINER_ID >/dev/null
         docker rm $CONTAINER_ID >/dev/null
