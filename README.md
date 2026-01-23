@@ -1,7 +1,7 @@
 
 [![Publish Encrypted Execution Tools](https://github.com/encrypted-execution/php/actions/workflows/build-tools-publish.yml/badge.svg)](https://github.com/encrypted-execution/php/actions/workflows/build-tools-publish.yml)
 
-[![Publish 8.4 Apache on Debian Bookworm](https://github.com/encrypted-execution/php/actions/workflows/8.4-apache-publish.yml/badge.svg)](https://github.com/encrypted-execution/php/actions/workflows/8.4-apache-publish.yml)
+[![Publish 8.5 Apache on Debian Bookworm](https://github.com/encrypted-execution/php/actions/workflows/8.5-apache-publish.yml/badge.svg)](https://github.com/encrypted-execution/php/actions/workflows/8.5-apache-publish.yml)
 
 # Encrypted Execution PHP
 
@@ -11,7 +11,7 @@ This is a fork of the Docker PHP demonstrating how [Encrypted Execution](https:/
 
 To just kick the tires:
 ```
-docker run --rm -v ./encrypted-execution/tools/test/php-test-site:/var/www/html -p 8080:80 -it ghcr.io/encrypted-execution/encrypted-php8.4-apache-debian:9e175e7410bd7f2eafaa18b750220c15db0d0502  
+docker run --rm -v ./encrypted-execution/tools/test/php-test-site:/var/www/html -p 8080:80 -it ghcr.io/encrypted-execution/encrypted-php8.5-apache-debian:latest  
 ```
 
 More documentation coming soon.
