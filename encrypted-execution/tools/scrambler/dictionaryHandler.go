@@ -121,7 +121,7 @@ var CharStrRegex = regexp.MustCompile("(\")[^\\w\"]{2,}[ \"]")
 // - '/', '*' cause comment issues
 var symbolChars = [...]string{
 	"(", ")", "[", "]", "{", "}",           // Brackets and braces
-	";", ",", ":",                          // Separators
+	";", ",",                               // Separators (: excluded - used in alternative syntax)
 	"-", "+", "=", "%",                     // Operators (safe subset)
 	"~", "^", "&", "|", "!",                // Bitwise and logical
 	"@",                                     // Error suppression
