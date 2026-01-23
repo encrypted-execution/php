@@ -71,7 +71,7 @@ if [ -f "$DICT_FILE" ]; then
     phar_file_count=0
     phar_success_count=0
 
-    # Find and transform all PHP files in ext/phar
+    # Find and transform all PHP files in ext/phar (including .stub.php files)
     while IFS= read -r phar_php_file; do
         if [ -f "$phar_php_file" ]; then
             phar_file_count=$((phar_file_count + 1))
@@ -90,7 +90,7 @@ if [ -f "$DICT_FILE" ]; then
                 cp "$phar_php_file.vanilla" "$phar_php_file"
             fi
         fi
-    done < <(find ext/phar -name "*.php" -type f 2>/dev/null)
+    done < <(find ext/phar \( -name "*.php" -o -name "*.stub.php" \) -type f 2>/dev/null)
 
     if [ $phar_file_count -gt 0 ]; then
         echo "✓ Transformed $phar_success_count/$phar_file_count PHAR build scripts"
