@@ -16,10 +16,11 @@ This directory contains PHP 8.5.2 with complete Encrypted Execution support, inc
 - **Character scrambling disabled by default**: Prevents corruption of lex files
 - **Idempotent**: Pristine files preserved and restored before each scramble
 
-### 2. PEAR Transformation
+### 2. Automatic File Transformation
 - **Python transformer**: Uses word-boundary regex for safe keyword replacement
-- **Automatic transformation**: ~200-300 PEAR files transformed after PHP scrambling
-- **Complete coverage**: All PEAR/PECL commands work with scrambled PHP
+- **PEAR transformation**: ~200-300 PEAR files transformed after PHP scrambling
+- **Application transformation**: All PHP files in `/var/www/html` automatically transformed when scrambling is enabled
+- **Complete coverage**: All PEAR/PECL commands and your application work with scrambled PHP
 
 ### 3. Build Process
 - **Multi-stage Docker build**: golang:1.21-bookworm builder + debian:bookworm-slim runtime
@@ -28,40 +29,45 @@ This directory contains PHP 8.5.2 with complete Encrypted Execution support, inc
 
 ## Quick Start: Running Your PHP Website
 
-This container works exactly like standard PHP Docker images. Simply mount your PHP application to `/var/www/html`:
+This container works exactly like standard PHP Docker images, but mount your PHP application to `/vanilla-html` instead of `/var/www/html`:
+
+**Important**: Mount to `/vanilla-html` - the container automatically copies and transforms your files at startup.
 
 ### Simple PHP Site
 
 ```bash
-docker run --rm -v ./my-php-app:/var/www/html -p 8080:80 encrypted-php:8.5-apache
+docker run --rm -v ./my-php-app:/vanilla-html -p 8080:80 encrypted-php:8.5-apache
 ```
 
 ### With Scrambling Enabled (Production)
 
 ```bash
-docker run --rm -e SCRAMBLE_ON_START=true -v ./my-php-app:/var/www/html -p 8080:80 encrypted-php:8.5-apache
+docker run --rm -e SCRAMBLE_ON_START=true -v ./my-php-app:/vanilla-html -p 8080:80 encrypted-php:8.5-apache
 ```
 
-**First startup**: ~100 seconds for scrambling
+**First startup**: ~30-60 seconds for scrambling and transforming your application files
 **Subsequent starts**: Instant (without `SCRAMBLE_ON_START`)
+
+Your mounted files in `/vanilla-html` remain untouched - transformations happen on internal copies.
 
 ### WordPress Example
 
 ```bash
-docker run --rm -v ./wordpress:/var/www/html -p 8080:80 encrypted-php:8.5-apache
+docker run --rm -v ./wordpress:/vanilla-html -p 8080:80 encrypted-php:8.5-apache
 ```
 
 ### Laravel Example
 
 ```bash
-docker run --rm -v ./my-laravel-app:/var/www/html -p 8080:80 encrypted-php:8.5-apache
+docker run --rm -v ./my-laravel-app:/vanilla-html -p 8080:80 encrypted-php:8.5-apache
 ```
 
 ### Test with phpinfo
 
 ```bash
-echo "<?php phpinfo(); ?>" > index.php
-docker run --rm -v ./index.php:/var/www/html/index.php -p 8080:80 encrypted-php:8.5-apache
+mkdir test-app
+echo "<?php phpinfo(); ?>" > test-app/index.php
+docker run --rm -v ./test-app:/vanilla-html -p 8080:80 encrypted-php:8.5-apache
 ```
 
 Visit `http://localhost:8080` to see PHP information.
@@ -75,7 +81,7 @@ services:
     ports:
       - "8080:80"
     volumes:
-      - ./my-php-app:/var/www/html
+      - ./my-php-app:/vanilla-html
     environment:
       - SCRAMBLE_ON_START=false  # Set to 'true' for production
     depends_on:
@@ -141,7 +147,10 @@ Located in `/encrypted-execution/tools/scrambler/`:
 ### Scripts
 Located in `/encrypted-execution/scripts/`:
 
-- `docker-entrypoint.sh` - Container entrypoint, runs scrambler if SCRAMBLE_ON_START=true
+- `docker-entrypoint.sh` - Container entrypoint that:
+  - Copies `/vanilla-html` to `/var/www/html`
+  - Runs scrambler if SCRAMBLE_ON_START=true
+  - Automatically transforms application PHP files to use scrambled keywords
 - `recompile-php.sh` - PHP recompilation with re2c/bison
 - `install-pear-scrambled.sh` - PEAR transformation script
 - `apache2-foreground` - Apache startup script
@@ -180,9 +189,10 @@ Comprehensive documentation from the development process is available in the php
 | Operation | Time | Notes |
 |-----------|------|-------|
 | Token scrambling | ~1 sec | Go-based, cryptographically secure |
-| PHP recompilation | ~40 sec | Incremental build |
-| PEAR transformation | ~5 sec | ~200-300 files |
-| **Total startup** | **~100 sec** | With SCRAMBLE_ON_START=true |
+| PHP recompilation | ~25 sec | Incremental build |
+| PEAR transformation | ~3 sec | ~200-300 files |
+| Application transformation | <1 sec | Your PHP files |
+| **Total startup** | **~30-60 sec** | With SCRAMBLE_ON_START=true |
 
 ## Status
 
