@@ -54,7 +54,7 @@ first_error=""
 
 echo "Transforming files..."
 for pear_file in "${pear_files[@]}"; do
-    ((file_count++))
+    file_count=$((file_count + 1))
 
     # Show progress every 10 files
     if (( file_count % 10 == 0 )) || (( file_count == total_files )); then
@@ -75,9 +75,9 @@ for pear_file in "${pear_files[@]}"; do
         set -e
 
         if [ $exit_code -eq 0 ]; then
-            ((success_count++))
+            success_count=$((success_count + 1))
         else
-            ((failed_count++))
+            failed_count=$((failed_count + 1))
             # Capture first error for debugging
             if [ -z "$first_error" ]; then
                 first_error="$pear_file (exit code: $exit_code)"
