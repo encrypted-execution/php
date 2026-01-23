@@ -50,6 +50,7 @@ fi
 file_count=0
 success_count=0
 failed_count=0
+first_error=""
 
 echo "Transforming files..."
 for pear_file in "${pear_files[@]}"; do
@@ -67,11 +68,20 @@ for pear_file in "${pear_files[@]}"; do
         fi
 
         # Transform with timeout to prevent hangs
-        if timeout $TIMEOUT_SECONDS python3 "$TRANSFORM_SCRIPT" "$pear_file.orig" "$pear_file" "$DICT_FILE" >/dev/null 2>&1; then
+        # Temporarily disable exit on error for this command
+        set +e
+        timeout $TIMEOUT_SECONDS python3 "$TRANSFORM_SCRIPT" "$pear_file.orig" "$pear_file" "$DICT_FILE" >/dev/null 2>&1
+        exit_code=$?
+        set -e
+
+        if [ $exit_code -eq 0 ]; then
             ((success_count++))
         else
             ((failed_count++))
-            # Don't spam errors, just count them
+            # Capture first error for debugging
+            if [ -z "$first_error" ]; then
+                first_error="$pear_file (exit code: $exit_code)"
+            fi
         fi
     fi
 done
@@ -82,11 +92,17 @@ echo "  PEAR Transformation Complete!"
 echo "  Total files: $total_files"
 echo "  Successful: $success_count"
 echo "  Failed: $failed_count"
+if [ -n "$first_error" ]; then
+    echo "  First error: $first_error"
+fi
 echo "=================================================="
 echo
 
 if [ $success_count -gt 0 ]; then
     echo "PEAR should now work with scrambled PHP"
+    if [ $failed_count -gt 0 ]; then
+        echo "Note: Some files failed but PEAR may still be functional"
+    fi
 else
     echo "WARNING: No PEAR files were successfully transformed"
 fi
