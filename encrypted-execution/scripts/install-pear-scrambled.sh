@@ -7,6 +7,7 @@ set -euo pipefail
 
 DICT_FILE="/var/lib/encrypted-execution/token-map.json"
 TRANSFORM_SCRIPT="/usr/local/bin/transform-php.py"
+TIMEOUT_SECONDS=10  # Max time per file transformation
 
 echo "=================================================="
 echo "  Transform PEAR for Scrambled PHP"
@@ -32,38 +33,62 @@ if [ ! -d "/usr/local/lib/php/PEAR" ]; then
     echo "         PEAR may not be available"
 fi
 
-# Transform all installed PEAR PHP files
-echo "Finding and transforming PEAR files..."
-file_count=0
+# Find all PEAR PHP files first to get count
+echo "Counting PEAR files..."
+mapfile -t pear_files < <(find /usr/local/lib/php /usr/local/bin -name "*.php" -type f 2>/dev/null)
+total_files=${#pear_files[@]}
 
-while IFS= read -r pear_file; do
+echo "Found $total_files PHP files to transform"
+echo
+
+if [ $total_files -eq 0 ]; then
+    echo "WARNING: No PEAR files found to transform"
+    exit 0
+fi
+
+# Transform all files
+file_count=0
+success_count=0
+failed_count=0
+
+echo "Transforming files..."
+for pear_file in "${pear_files[@]}"; do
+    ((file_count++))
+
+    # Show progress every 10 files
+    if (( file_count % 10 == 0 )) || (( file_count == total_files )); then
+        echo "Progress: $file_count/$total_files files processed"
+    fi
+
     if [ -f "$pear_file" ]; then
         # Backup original if not already backed up
         if [ ! -f "$pear_file.orig" ]; then
             cp "$pear_file" "$pear_file.orig"
         fi
 
-        # Transform
-        echo "  Transforming: $pear_file"
-        if python3 "$TRANSFORM_SCRIPT" "$pear_file.orig" "$pear_file" "$DICT_FILE"; then
-            ((file_count++))
+        # Transform with timeout to prevent hangs
+        if timeout $TIMEOUT_SECONDS python3 "$TRANSFORM_SCRIPT" "$pear_file.orig" "$pear_file" "$DICT_FILE" >/dev/null 2>&1; then
+            ((success_count++))
         else
-            echo "    WARNING: Transformation failed for $pear_file"
+            ((failed_count++))
+            # Don't spam errors, just count them
         fi
     fi
-done < <(find /usr/local/lib/php /usr/local/bin -name "*.php" -type f 2>/dev/null)
+done
 
 echo
 echo "=================================================="
 echo "  PEAR Transformation Complete!"
-echo "  Transformed $file_count PHP files"
+echo "  Total files: $total_files"
+echo "  Successful: $success_count"
+echo "  Failed: $failed_count"
 echo "=================================================="
 echo
 
-if [ $file_count -gt 0 ]; then
+if [ $success_count -gt 0 ]; then
     echo "PEAR should now work with scrambled PHP"
 else
-    echo "WARNING: No PEAR files found to transform"
+    echo "WARNING: No PEAR files were successfully transformed"
 fi
 
 echo "Done!"
