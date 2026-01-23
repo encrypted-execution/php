@@ -1,0 +1,53 @@
+name: PR Validation
+on:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'encrypted-execution/**'
+      - '8.5/**'
+      - '.github/workflows/**'
+      - 'test.sh'
+      - 'examples/**'
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build Encrypted PHP Image
+        run: |
+          echo "Building encrypted PHP image for PR validation..."
+          docker build -t ghcr.io/encrypted-execution/encrypted-php8.5-apache-debian:pr-test -f Dockerfile ../../..
+        shell: bash
+        working-directory: ./8.5/bookworm/apache/
+
+      - name: Run Test Suite
+        timeout-minutes: 20
+        run: |
+          echo "Running test suite..."
+          ./test.sh pr-test
+        shell: bash
+        working-directory: .
+
+      - name: Test Symbol Scrambling
+        if: success()
+        run: |
+          if [ -f "Dockerfile.test-symbols" ]; then
+            echo "Testing symbol scrambling..."
+            docker build -t test-symbols:pr -f Dockerfile.test-symbols .
+            docker run --rm test-symbols:pr
+          else
+            echo "Symbol scrambling test not found, skipping"
+          fi
+        shell: bash
+        working-directory: .

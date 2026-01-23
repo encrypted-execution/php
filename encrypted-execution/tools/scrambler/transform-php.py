@@ -32,16 +32,60 @@ def transform_php_file(input_file, output_file, dict_file):
         print(f"Error: Input file not found: {input_file}", file=sys.stderr)
         return False
 
-    # Transform keywords (only multi-character ones, not operators)
+    # First pass: Transform multi-character keywords (word-boundary safe)
     for original, scrambled in dictionary.items():
-        # Skip single-character tokens (operators)
-        if len(original) == 1:
-            continue
+        if len(original) > 1:
+            # Use word boundaries to match whole words only
+            # This prevents replacing keywords inside variable names or strings
+            pattern = r'\b' + re.escape(original) + r'\b'
+            content = re.sub(pattern, scrambled, content)
 
-        # Use word boundaries to match whole words only
-        # This prevents replacing keywords inside variable names or strings
-        pattern = r'\b' + re.escape(original) + r'\b'
-        content = re.sub(pattern, scrambled, content)
+    # Second pass: Transform single-character symbols (NOT inside strings)
+    # We need to avoid transforming inside quoted strings
+    symbol_dict = {k: v for k, v in dictionary.items() if len(k) == 1}
+
+    if symbol_dict:
+        # Split content into code and strings, transform only code parts
+        result = []
+        in_string = False
+        string_char = None
+        escaped = False
+        i = 0
+
+        while i < len(content):
+            char = content[i]
+
+            # Handle escape sequences
+            if escaped:
+                result.append(char)
+                escaped = False
+                i += 1
+                continue
+
+            if char == '\\':
+                escaped = True
+                result.append(char)
+                i += 1
+                continue
+
+            # Track string boundaries
+            if not in_string and (char == '"' or char == "'"):
+                in_string = True
+                string_char = char
+                result.append(char)
+            elif in_string and char == string_char:
+                in_string = False
+                string_char = None
+                result.append(char)
+            elif not in_string and char in symbol_dict:
+                # Transform symbol outside of strings
+                result.append(symbol_dict[char])
+            else:
+                result.append(char)
+
+            i += 1
+
+        content = ''.join(result)
 
     # Write output
     try:

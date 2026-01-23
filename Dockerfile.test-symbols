@@ -1,0 +1,69 @@
+# Test Dockerfile for symbol scrambling
+# Minimal build to test scrambler changes
+
+FROM golang:1.21-bookworm AS builder
+
+WORKDIR /build
+
+# Copy scrambler source
+COPY encrypted-execution/tools/scrambler/*.go encrypted-execution/tools/scrambler/go.mod ./
+
+# Build scrambler
+RUN go build -o php-scrambler .
+
+# Runtime stage
+FROM debian:bookworm-slim
+
+# Install Python for transformation script
+RUN apt-get update && apt-get install -y python3 && rm -rf /var/lib/apt/lists/*
+
+# Copy built scrambler
+COPY --from=builder /build/php-scrambler /usr/local/bin/
+
+# Copy transformation script
+COPY encrypted-execution/tools/scrambler/transform-php.py /usr/local/bin/
+RUN chmod +x /usr/local/bin/transform-php.py
+
+# Create test directory
+WORKDIR /test
+
+# Create minimal lex and yacc files
+RUN mkdir -p /test/Zend
+
+# Create test files using RUN with echo
+RUN echo 'TOKENS [;:,.|^&+-/*=%!~$<>?@\\[\\]{}()]' > /test/Zend/zend_language_scanner.l && \
+    echo '' >> /test/Zend/zend_language_scanner.l && \
+    echo '<ST_IN_SCRIPTING>"class" { return T_CLASS; }' >> /test/Zend/zend_language_scanner.l && \
+    echo '<ST_IN_SCRIPTING>"function" { return T_FUNCTION; }' >> /test/Zend/zend_language_scanner.l && \
+    echo '<ST_IN_SCRIPTING>"return" { return T_RETURN; }' >> /test/Zend/zend_language_scanner.l && \
+    echo '<ST_IN_SCRIPTING>"if" { return T_IF; }' >> /test/Zend/zend_language_scanner.l && \
+    echo '<ST_IN_SCRIPTING>"else" { return T_ELSE; }' >> /test/Zend/zend_language_scanner.l && \
+    echo '<ST_IN_SCRIPTING>"foreach" { return T_FOREACH; }' >> /test/Zend/zend_language_scanner.l && \
+    echo '<ST_IN_SCRIPTING>"as" { return T_AS; }' >> /test/Zend/zend_language_scanner.l && \
+    echo '<ST_IN_SCRIPTING>"echo" { return T_ECHO; }' >> /test/Zend/zend_language_scanner.l && \
+    echo '<ST_IN_SCRIPTING>"new" { return T_NEW; }' >> /test/Zend/zend_language_scanner.l && \
+    echo '<ST_IN_SCRIPTING>"public" { return T_PUBLIC; }' >> /test/Zend/zend_language_scanner.l && \
+    echo '<ST_IN_SCRIPTING>"private" { return T_PRIVATE; }' >> /test/Zend/zend_language_scanner.l
+
+RUN echo '%token T_CLASS "class"' > /test/Zend/zend_language_parser.y && \
+    echo '%token T_FUNCTION "function"' >> /test/Zend/zend_language_parser.y && \
+    echo '%token T_RETURN "return"' >> /test/Zend/zend_language_parser.y && \
+    echo '%token T_IF "if"' >> /test/Zend/zend_language_parser.y && \
+    echo '%token T_ELSE "else"' >> /test/Zend/zend_language_parser.y && \
+    echo '%token T_FOREACH "foreach"' >> /test/Zend/zend_language_parser.y && \
+    echo '%token T_AS "as"' >> /test/Zend/zend_language_parser.y && \
+    echo '%token T_ECHO "echo"' >> /test/Zend/zend_language_parser.y && \
+    echo '%token T_NEW "new"' >> /test/Zend/zend_language_parser.y && \
+    echo '%token T_PUBLIC "public"' >> /test/Zend/zend_language_parser.y && \
+    echo '%token T_PRIVATE "private"' >> /test/Zend/zend_language_parser.y
+
+# Copy test PHP file from host
+COPY test-files/test.php /test/test.php
+
+# Create test script
+COPY test-symbol-scrambling-docker.sh /test/run-test.sh
+RUN chmod +x /test/run-test.sh
+
+ENV PHP_SRC_PATH=/test
+
+CMD ["/test/run-test.sh"]

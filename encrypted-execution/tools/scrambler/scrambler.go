@@ -62,7 +62,8 @@ func checkTokens(lexFile string) {
 	// We need to do reverse mapping in lex file: if '(' -> ')' in source,
 	// then ')' -> '(' in lex file so it interprets correctly
 
-	const tokensPattern = "TOKENS [;:,.|^&+-/*=%!~$<>?@]"
+	// Updated TOKENS pattern to include braces and brackets
+	const tokensPattern = "TOKENS [;:,.|^&+-/*=%!~$<>?@\\[\\]{}()]"
 	const varOffsetPrefix = "<ST_VAR_OFFSET>{TOKENS}|"
 
 	lines := strings.Split(string(file), "\n")

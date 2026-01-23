@@ -28,14 +28,14 @@ echo "Restoring pristine lex/yacc files..."
 cp "$LEX_FILE.pristine" "$LEX_FILE"
 cp "$YACC_FILE.pristine" "$YACC_FILE"
 
-# Run the scrambler
-echo "Running scrambler..."
+# Run the scrambler with symbol scrambling enabled
+echo "Running scrambler with symbol scrambling enabled..."
 if [ -f "$DICT_FILE" ]; then
     echo "  Using existing dictionary: $DICT_FILE"
-    /usr/local/bin/php-scrambler --dict="$DICT_FILE"
+    /usr/local/bin/php-scrambler --dict="$DICT_FILE" --chars
 else
-    echo "  Generating new dictionary"
-    /usr/local/bin/php-scrambler
+    echo "  Generating new dictionary with symbols"
+    /usr/local/bin/php-scrambler --chars
 fi
 
 echo

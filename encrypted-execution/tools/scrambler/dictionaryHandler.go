@@ -112,8 +112,21 @@ var CharMatches = []string{}
 
 var CharStrRegex = regexp.MustCompile("(\")[^\\w\"]{2,}[ \"]")
 
-var symbolChars = [...]string{"(", ")", "]", "-", "~", "^", "&", "@", "!", "|", "+", ":", "=", ",", "%"}
-var specialChars = []string{"(", ")", "]"}
+// Expanded symbol set for comprehensive scrambling
+// Note: Some symbols are excluded due to tokenization issues:
+// - '[' causes variable parsing issues in strings
+// - '.' causes decimal number issues
+// - '>', '<', '?' cause PHP tag issues
+// - '$' causes variable issues
+// - '/', '*' cause comment issues
+var symbolChars = [...]string{
+	"(", ")", "[", "]", "{", "}",           // Brackets and braces
+	";", ",", ":",                          // Separators
+	"-", "+", "=", "%",                     // Operators (safe subset)
+	"~", "^", "&", "|", "!",                // Bitwise and logical
+	"@",                                     // Error suppression
+}
+var specialChars = []string{"(", ")", "[", "]", "{", "}", ";"}
 
 func shuffle() []string {
 	r := rand.New(rand.NewSource(time.Now().Unix()))
@@ -128,7 +141,8 @@ func shuffle() []string {
 func InitChar() {
 	// create Char Matchers
 	addCharMatches(specialChars, []string{"\"", "'"})
-	addCharMatches([]string{"-", "~", "^", "&", "@", "!", "|", "+", ":", "=", ",", "%"}, []string{"'"})
+	// Add matches for other symbols (only in single quotes to be safer)
+	addCharMatches([]string{"-", "+", "=", "%", "~", "^", "&", "@", "!", "|", ":", ","}, []string{"'"})
 
 	if !PreMadeDict {
 		permutationGen()
@@ -136,10 +150,12 @@ func InitChar() {
 
 	for _, char := range specialChars {
 		out := EEWords[char]
-		if char == "]" {
-			char = "\\]"
+		// Escape special regex characters
+		escaped := char
+		if char == "]" || char == "[" || char == "{" || char == "}" {
+			escaped = "\\" + char
 		}
-		SpecialChar[char] = out
+		SpecialChar[escaped] = out
 	}
 }
 
@@ -158,7 +174,18 @@ func permutationGen() {
 		EEWords[char], permutation = permutation[0], permutation[1:]
 	}
 
-	if EEWords["("] == "]" || EEWords[")"] == "]" {
+	// Avoid problematic mappings:
+	// - Brackets shouldn't map to their counterparts to avoid nesting confusion
+	// - Braces shouldn't map to brackets and vice versa
+	problematic := (EEWords["("] == ")" || EEWords[")"] == "(" ||
+		EEWords["["] == "]" || EEWords["]"] == "[" ||
+		EEWords["{"] == "}" || EEWords["}"] == "{" ||
+		EEWords["("] == "[" || EEWords["("] == "]" ||
+		EEWords[")"] == "[" || EEWords[")"] == "]" ||
+		EEWords["{"] == "(" || EEWords["{"] == ")" ||
+		EEWords["}"] == "(" || EEWords["}"] == ")")
+
+	if problematic {
 		permutationGen()
 	}
 	return
