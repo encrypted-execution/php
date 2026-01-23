@@ -107,17 +107,35 @@ volumes:
 3. **Optional Scrambling**: Enable `SCRAMBLE_ON_START=true` when you need it
 4. **No Code Changes**: Your PHP application code stays exactly the same
 
-## Testing the Setup
+## Try the Demo App
 
-Create a simple `index.php`:
+We've included a complete demo application you can run immediately:
 
-```php
-<?php
-phpinfo();
-?>
+```bash
+# Clone the repository
+git clone https://github.com/encrypted-execution/php.git
+cd php
+
+# Run the demo app (development mode)
+docker run --rm -v ./examples/simple-php-app:/var/www/html -p 8080:80 ghcr.io/encrypted-execution/encrypted-php8.5-apache-debian:latest
 ```
 
-Mount and run:
+Then visit `http://localhost:8080` to see:
+- Interactive PHP form with session tracking
+- PHP configuration and loaded extensions
+- Live demonstration of PHP functionality
+- Modern, responsive UI
+
+**Try with scrambling:**
+```bash
+docker run --rm -e SCRAMBLE_ON_START=true -v ./examples/simple-php-app:/var/www/html -p 8080:80 ghcr.io/encrypted-execution/encrypted-php8.5-apache-debian:latest
+```
+
+See `examples/simple-php-app/README.md` for more details.
+
+## Testing the Setup
+
+For a minimal test, create a simple `index.php`:
 
 ```bash
 echo "<?php phpinfo(); ?>" > index.php
