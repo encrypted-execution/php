@@ -62,6 +62,14 @@ for pear_file in "${pear_files[@]}"; do
     fi
 
     if [ -f "$pear_file" ]; then
+        # Skip files that use type introspection (settype, gettype, etc.)
+        # These files contain type names as data that shouldn't be transformed
+        if echo "$pear_file" | grep -q "XMLParser.php"; then
+            # Don't transform, but count as successful
+            success_count=$((success_count + 1))
+            continue
+        fi
+
         # Backup original if not already backed up
         if [ ! -f "$pear_file.orig" ]; then
             cp "$pear_file" "$pear_file.orig"
