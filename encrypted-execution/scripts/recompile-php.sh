@@ -33,6 +33,15 @@ rm -f Zend/zend_language_scanner.c
 rm -f Zend/zend_language_parser.c
 rm -f Zend/zend_language_parser.h
 
+# Clean PHAR arginfo files to force regeneration with scrambled PHP
+echo "Cleaning PHAR arginfo files..."
+rm -f ext/phar/*_arginfo.h
+rm -f ext/phar/*_legacy_arginfo.h
+
+# Remove any existing .vanilla backups from previous runs
+echo "Removing old backup files..."
+find ext/phar -name "*.vanilla" -type f -delete 2>/dev/null || true
+
 # Regenerate parser and scanner from (scrambled) lex/yacc files
 echo "Regenerating scanner and parser from scrambled tokens..."
 cd Zend
