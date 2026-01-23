@@ -7,10 +7,13 @@ on:
       - 'encrypted-execution/**'
       - '8.5/**'
       - '.github/workflows/**'
+      - 'test.sh'
+      - 'examples/**'
 
 jobs:
   validate:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
       packages: write
@@ -21,28 +24,30 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Build Tools Image (for validation)
-        run: docker build -t encrypted-tools:pr-test -f encrypted-execution/Dockerfile.tools .
-        working-directory: .
-
-      - name: Build Test Image
-        run: docker build -t encrypted-php:pr-test -f Dockerfile .
+      - name: Build Encrypted PHP Image
+        run: |
+          echo "Building encrypted PHP image for PR validation..."
+          docker build -t ghcr.io/encrypted-execution/encrypted-php8.5-apache-debian:pr-test -f Dockerfile ../../..
+        shell: bash
         working-directory: ./8.5/bookworm/apache/
 
-      - name: Run Tests
+      - name: Run Test Suite
+        timeout-minutes: 20
         run: |
-          # Use 'latest' tag since we just built it
-          sed -i 's/${IMAGE_TAG}/pr-test/g' test.sh || sed -i '' 's/${IMAGE_TAG}/pr-test/g' test.sh
-          IMAGE="encrypted-php:pr-test" ./test.sh pr-test
+          echo "Running test suite..."
+          ./test.sh pr-test
+        shell: bash
         working-directory: .
 
-      - name: Test Symbol Scrambling (if changes in scrambler)
-        if: contains(github.event.pull_request.changed_files, 'encrypted-execution/tools/scrambler/')
+      - name: Test Symbol Scrambling
+        if: success()
         run: |
           if [ -f "Dockerfile.test-symbols" ]; then
+            echo "Testing symbol scrambling..."
             docker build -t test-symbols:pr -f Dockerfile.test-symbols .
             docker run --rm test-symbols:pr
           else
             echo "Symbol scrambling test not found, skipping"
           fi
+        shell: bash
         working-directory: .
