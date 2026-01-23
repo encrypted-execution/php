@@ -17,10 +17,12 @@ A self-contained, single-file PHP application that demonstrates:
 
 **Quick Start:**
 ```bash
-docker run --rm -v ./examples/simple-php-app:/var/www/html -p 8080:80 ghcr.io/encrypted-execution/encrypted-php8.5-apache-debian:latest
+docker run --rm -v ./examples/simple-php-app:/vanilla-html -p 8080:80 ghcr.io/encrypted-execution/encrypted-php8.5-apache-debian:latest
 ```
 
 Visit: http://localhost:8080
+
+**Important**: Mount your application to `/vanilla-html` (NOT `/var/www/html`). Files are automatically copied and transformed at startup.
 
 See `simple-php-app/README.md` for detailed documentation.
 
@@ -30,12 +32,12 @@ All examples follow the same pattern:
 
 ### Development Mode (No Scrambling)
 ```bash
-docker run --rm -v ./examples/<example-name>:/var/www/html -p 8080:80 ghcr.io/encrypted-execution/encrypted-php8.5-apache-debian:latest
+docker run --rm -v ./examples/<example-name>:/vanilla-html -p 8080:80 ghcr.io/encrypted-execution/encrypted-php8.5-apache-debian:latest
 ```
 
 ### Production Mode (With Scrambling)
 ```bash
-docker run --rm -e SCRAMBLE_ON_START=true -v ./examples/<example-name>:/var/www/html -p 8080:80 ghcr.io/encrypted-execution/encrypted-php8.5-apache-debian:latest
+docker run --rm -e SCRAMBLE_ON_START=true -v ./examples/<example-name>:/vanilla-html -p 8080:80 ghcr.io/encrypted-execution/encrypted-php8.5-apache-debian:latest
 ```
 
 ## Using Examples for Testing
@@ -70,19 +72,19 @@ examples/
 ### WordPress
 Mount an existing WordPress installation:
 ```bash
-docker run --rm -v ./wordpress:/var/www/html -p 8080:80 ghcr.io/encrypted-execution/encrypted-php8.5-apache-debian:latest
+docker run --rm -v ./wordpress:/vanilla-html -p 8080:80 ghcr.io/encrypted-execution/encrypted-php8.5-apache-debian:latest
 ```
 
 ### Laravel
 Mount a Laravel application:
 ```bash
-docker run --rm -v ./my-laravel-app:/var/www/html -p 8080:80 ghcr.io/encrypted-execution/encrypted-php8.5-apache-debian:latest
+docker run --rm -v ./my-laravel-app:/vanilla-html -p 8080:80 ghcr.io/encrypted-execution/encrypted-php8.5-apache-debian:latest
 ```
 
 ### Custom App
 Any PHP application works:
 ```bash
-docker run --rm -v ./my-custom-app:/var/www/html -p 8080:80 ghcr.io/encrypted-execution/encrypted-php8.5-apache-debian:latest
+docker run --rm -v ./my-custom-app:/vanilla-html -p 8080:80 ghcr.io/encrypted-execution/encrypted-php8.5-apache-debian:latest
 ```
 
 ## Tips

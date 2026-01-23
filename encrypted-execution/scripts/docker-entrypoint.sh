@@ -7,10 +7,29 @@ set -e
 
 ENCRYPTED_EXECUTION_PATH=${ENCRYPTED_EXECUTION_PATH:-/usr/local/encrypted-execution}
 SCRAMBLE_ON_START=${SCRAMBLE_ON_START:-false}
+DICT_FILE="/var/lib/encrypted-execution/token-map.json"
 
 echo "========================================"
 echo "  Encrypted Execution PHP Container"
 echo "========================================"
+echo
+
+# Copy vanilla files to working directory
+echo "Copying application files from /vanilla-html to /var/www/html..."
+if [ -d "/vanilla-html" ] && [ "$(ls -A /vanilla-html 2>/dev/null)" ]; then
+    # Clear existing files in /var/www/html
+    rm -rf /var/www/html/*
+
+    # Deep copy files from /vanilla-html to /var/www/html
+    cp -r /vanilla-html/. /var/www/html/
+
+    # Set correct permissions
+    chown -R www-data:www-data /var/www/html
+
+    echo "✓ Copied $(find /var/www/html -type f | wc -l) files"
+else
+    echo "Note: /vanilla-html is empty or not mounted"
+fi
 echo
 
 # Check if we should scramble tokens on container start
@@ -52,14 +71,47 @@ if [ "$SCRAMBLE_ON_START" = "true" ]; then
         exit 1
     fi
 
+    # Transform application PHP files to use scrambled keywords
+    if [ -f "$DICT_FILE" ]; then
+        echo "Transforming application PHP files..."
+        echo "=================================================="
+
+        file_count=0
+        success_count=0
+
+        # Find all PHP files in /var/www/html
+        while IFS= read -r php_file; do
+            if [ -f "$php_file" ]; then
+                file_count=$((file_count + 1))
+
+                # Backup original
+                cp "$php_file" "$php_file.vanilla"
+
+                # Transform using the dictionary
+                if python3 /usr/local/bin/transform-php.py "$php_file.vanilla" "$php_file" "$DICT_FILE" >/dev/null 2>&1; then
+                    success_count=$((success_count + 1))
+                else
+                    echo "  Warning: Failed to transform $php_file"
+                    # Restore original on failure
+                    mv "$php_file.vanilla" "$php_file"
+                fi
+            fi
+        done < <(find /var/www/html -name "*.php" -type f 2>/dev/null)
+
+        if [ $file_count -gt 0 ]; then
+            echo "✓ Transformed $success_count/$file_count PHP files in /var/www/html"
+        else
+            echo "Note: No PHP files found in /var/www/html"
+        fi
+        echo
+    fi
+
     echo "========================================"
     echo "  Encrypted Execution Enabled"
     echo "========================================"
     echo
-    echo "Token dictionary: /var/lib/encrypted-execution/token-map.json"
-    echo
-    echo "To transform PHP code, use:"
-    echo "  php /usr/local/encrypted-execution/transform-php.php -p /path/to/code"
+    echo "Token dictionary: $DICT_FILE"
+    echo "Application files transformed and ready"
     echo
 else
     echo "SCRAMBLE_ON_START is disabled (using vanilla PHP)"

@@ -32,7 +32,7 @@ echo
 
 # Test 1: Run example app without scrambling
 echo -e "${YELLOW}[TEST 1]${NC} Running demo app (no scrambling)..."
-CONTAINER_ID=$(docker run -d -v $PWD/examples/simple-php-app:/var/www/html -p 8080:80 ${IMAGE})
+CONTAINER_ID=$(docker run -d -v $PWD/examples/simple-php-app:/vanilla-html -p 8080:80 ${IMAGE})
 echo "Container started: ${CONTAINER_ID:0:12}"
 
 # Wait for container to be ready
@@ -75,7 +75,7 @@ echo
 
 # Test 2: Run with scrambling enabled
 echo -e "${YELLOW}[TEST 2]${NC} Running with scrambling enabled..."
-CONTAINER_ID=$(docker run -d -e SCRAMBLE_ON_START=true -v $PWD/examples/simple-php-app:/var/www/html -p 8080:80 ${IMAGE})
+CONTAINER_ID=$(docker run -d -e SCRAMBLE_ON_START=true -v $PWD/examples/simple-php-app:/vanilla-html -p 8080:80 ${IMAGE})
 echo "Container started: ${CONTAINER_ID:0:12}"
 
 echo "Waiting for PHP scrambling and recompilation (~100-300 seconds)..."
@@ -144,7 +144,7 @@ echo
 # Test 3: Interactive bash session (optional)
 echo -e "${YELLOW}[TEST 3]${NC} Interactive session test"
 echo "Starting container for interactive testing..."
-CONTAINER_ID=$(docker run -d -v $PWD/examples/simple-php-app:/var/www/html ${IMAGE} tail -f /dev/null)
+CONTAINER_ID=$(docker run -d -v $PWD/examples/simple-php-app:/vanilla-html ${IMAGE} tail -f /dev/null)
 echo "Container started: ${CONTAINER_ID:0:12}"
 
 # Run some commands

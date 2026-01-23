@@ -227,6 +227,15 @@ RUN /usr/local/bin/php -r "if (extension_loaded('sodium')) { echo 'extension=sod
 COPY encrypted-execution/scripts/apache2-foreground /usr/local/bin/
 RUN chmod +x /usr/local/bin/apache2-foreground
 
+# Create /vanilla-html for user mounts (files copied to /var/www/html at runtime)
+RUN mkdir -p /vanilla-html && \
+    chown www-data:www-data /vanilla-html && \
+    chmod 755 /vanilla-html
+
+# Note: Mount your application files to /vanilla-html (NOT /var/www/html)
+# The entrypoint will copy /vanilla-html -> /var/www/html and transform if scrambling is enabled
+VOLUME ["/vanilla-html"]
+
 WORKDIR /var/www/html
 EXPOSE 80
 

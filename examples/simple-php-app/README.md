@@ -15,18 +15,20 @@ A self-contained demo application that showcases PHP functionality with Encrypte
 ### Run Locally (Development)
 
 ```bash
-docker run --rm -v ./examples/simple-php-app:/var/www/html -p 8080:80 ghcr.io/encrypted-execution/encrypted-php8.5-apache-debian:latest
+docker run --rm -v ./examples/simple-php-app:/vanilla-html -p 8080:80 ghcr.io/encrypted-execution/encrypted-php8.5-apache-debian:latest
 ```
 
 Then visit: http://localhost:8080
 
+**Important**: Mount your application files to `/vanilla-html` (NOT `/var/www/html`). The container automatically copies files from `/vanilla-html` to `/var/www/html` at startup.
+
 ### Run with Scrambling (Production)
 
 ```bash
-docker run --rm -e SCRAMBLE_ON_START=true -v ./examples/simple-php-app:/var/www/html -p 8080:80 ghcr.io/encrypted-execution/encrypted-php8.5-apache-debian:latest
+docker run --rm -e SCRAMBLE_ON_START=true -v ./examples/simple-php-app:/vanilla-html -p 8080:80 ghcr.io/encrypted-execution/encrypted-php8.5-apache-debian:latest
 ```
 
-**Note**: First startup takes ~100 seconds for scrambling.
+**Note**: First startup takes ~30-60 seconds for scrambling and transforming your app files.
 
 ### Run from Repository Root
 
@@ -34,7 +36,7 @@ If you've cloned the repository:
 
 ```bash
 cd /path/to/encrypted-execution-php
-docker run --rm -v ./examples/simple-php-app:/var/www/html -p 8080:80 ghcr.io/encrypted-execution/encrypted-php8.5-apache-debian:latest
+docker run --rm -v ./examples/simple-php-app:/vanilla-html -p 8080:80 ghcr.io/encrypted-execution/encrypted-php8.5-apache-debian:latest
 ```
 
 ## What It Demonstrates
