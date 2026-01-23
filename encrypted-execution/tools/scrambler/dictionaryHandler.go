@@ -119,16 +119,29 @@ var CharStrRegex = regexp.MustCompile("(\")[^\\w\"]{2,}[ \"]")
 // - '>', '<', '?' cause PHP tag issues
 // - '$' causes variable issues
 // - '/', '*' cause comment issues
-// Brackets are EXCLUDED from scrambling because they're hard-coded in PHP's lexer:
+// SYMBOL SCRAMBLING CONSTRAINTS:
+//
+// Brackets are EXCLUDED - hard-coded in PHP's lexer:
 // - ( ) for function calls and grouping
 // - [ ] for array access: $array['key']
 // - { } for string interpolation: "text {$var} more"
-// The lexer doesn't tokenize these as generic symbols, so they can't be scrambled
+//
+// Multi-character operators are EXCLUDED - recognized as single tokens:
+// - = forms: ==, ===, !=, !==, <=, >=, =>, +=, -=, *=, /=, %=, .=, etc.
+// - & forms: &&, &=
+// - | forms: ||, |=
+// - ! forms: !=, !==
+// - - forms: --, -=, ->
+// - + forms: ++, +=
+// - ^ forms: ^=
+// - % forms: %=
+//
+// SAFE symbols (standalone, don't form multi-char operators):
 var symbolChars = [...]string{
-	";", ",",                               // Separators (: excluded - used in alternative syntax)
-	"-", "+", "=", "%",                     // Operators (safe subset)
-	"~", "^", "&", "|", "!",                // Bitwise and logical
-	"@",                                     // Error suppression
+	";",   // Statement terminator
+	",",   // Comma separator
+	"@",   // Error suppression
+	"~",   // Bitwise NOT (standalone operator)
 }
 var specialChars = []string{";"}
 
