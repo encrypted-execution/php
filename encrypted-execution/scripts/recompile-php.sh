@@ -75,17 +75,23 @@ if [ -f "$DICT_FILE" ]; then
     while IFS= read -r phar_php_file; do
         if [ -f "$phar_php_file" ]; then
             phar_file_count=$((phar_file_count + 1))
+            echo "  Processing: $phar_php_file"
 
             # Backup original
             if [ ! -f "$phar_php_file.vanilla" ]; then
                 cp "$phar_php_file" "$phar_php_file.vanilla"
+                echo "    Created backup: $phar_php_file.vanilla"
             fi
 
             # Transform using the dictionary
-            if python3 /usr/local/bin/transform-php.py "$phar_php_file.vanilla" "$phar_php_file" "$DICT_FILE" >/dev/null 2>&1; then
+            transform_output=$(python3 /usr/local/bin/transform-php.py "$phar_php_file.vanilla" "$phar_php_file" "$DICT_FILE" 2>&1)
+            if [ $? -eq 0 ]; then
                 phar_success_count=$((phar_success_count + 1))
+                echo "    ✓ Transformed successfully"
+                # Show first line of transformed file for verification
+                echo "    First line: $(head -1 "$phar_php_file")"
             else
-                echo "  Warning: Failed to transform $phar_php_file"
+                echo "    ✗ Transform failed: $transform_output"
                 # Restore original on failure
                 cp "$phar_php_file.vanilla" "$phar_php_file"
             fi
