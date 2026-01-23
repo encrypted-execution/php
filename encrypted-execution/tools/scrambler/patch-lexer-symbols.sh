@@ -21,7 +21,7 @@ echo "Patching lexer to recognize scrambled symbols..."
 
 # Extract symbol mappings from dictionary
 # Format: original -> scrambled
-python3 <<'PYTHON_SCRIPT'
+python3 - "$DICT_FILE" "$LEX_FILE" <<'EOF'
 import json
 import sys
 import re
@@ -80,7 +80,6 @@ with open(lex_file, 'w') as f:
     f.write(content)
 
 print(f"\nLexer patched successfully: {lex_file}")
-
-PYTHON_SCRIPT "$DICT_FILE" "$LEX_FILE"
+EOF
 
 echo "Done!"
