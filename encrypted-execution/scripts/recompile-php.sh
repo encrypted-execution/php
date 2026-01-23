@@ -33,14 +33,15 @@ rm -f Zend/zend_language_scanner.c
 rm -f Zend/zend_language_parser.c
 rm -f Zend/zend_language_parser.h
 
-# Clean PHAR arginfo files to force regeneration with scrambled PHP
-echo "Cleaning PHAR arginfo files..."
-rm -f ext/phar/*_arginfo.h
-rm -f ext/phar/*_legacy_arginfo.h
+# DON'T clean PHAR arginfo files - they were already generated correctly
+# during the initial build with vanilla PHP and don't need regeneration.
+# The arginfo.h files are C headers that don't depend on PHP syntax.
 
-# Remove any existing .vanilla backups from previous runs
-echo "Removing old backup files..."
-find ext/phar -name "*.vanilla" -type f -delete 2>/dev/null || true
+# Touch stub files to ensure they're older than arginfo files
+# This prevents make from trying to regenerate the arginfo files
+echo "Updating timestamps to prevent arginfo regeneration..."
+find ext/phar -name "*.stub.php" -type f -exec touch -t 197001010000 {} \; 2>/dev/null || true
+find ext/phar -name "*_arginfo.h" -type f -exec touch {} \; 2>/dev/null || true
 
 # Regenerate parser and scanner from (scrambled) lex/yacc files
 echo "Regenerating scanner and parser from scrambled tokens..."
@@ -72,53 +73,10 @@ fi
 
 cd "$PHP_SRC_PATH"
 
-# Transform PHAR build scripts to use scrambled keywords
-if [ -f "$DICT_FILE" ]; then
-    echo
-    echo "Transforming PHAR build scripts for scrambled PHP..."
-
-    phar_file_count=0
-    phar_success_count=0
-
-    # Find and transform all PHP files in ext/phar (including .stub.php files)
-    while IFS= read -r phar_php_file; do
-        if [ -f "$phar_php_file" ]; then
-            phar_file_count=$((phar_file_count + 1))
-            echo "  Processing: $phar_php_file"
-
-            # Backup original
-            if [ ! -f "$phar_php_file.vanilla" ]; then
-                cp "$phar_php_file" "$phar_php_file.vanilla"
-                echo "    Created backup: $phar_php_file.vanilla"
-            fi
-
-            # Transform using the dictionary
-            transform_output=$(python3 /usr/local/bin/transform-php.py "$phar_php_file.vanilla" "$phar_php_file" "$DICT_FILE" 2>&1)
-            if [ $? -eq 0 ]; then
-                phar_success_count=$((phar_success_count + 1))
-                echo "    ✓ Transformed successfully"
-                # Show first line of transformed file for verification
-                echo "    First line: $(head -1 "$phar_php_file")"
-            else
-                echo "    ✗ Transform failed: $transform_output"
-                # Restore original on failure
-                cp "$phar_php_file.vanilla" "$phar_php_file"
-            fi
-        fi
-    done < <(find ext/phar \( -name "*.php" -o -name "*.stub.php" \) -type f 2>/dev/null)
-
-    if [ $phar_file_count -gt 0 ]; then
-        echo "✓ Transformed $phar_success_count/$phar_file_count PHAR build scripts"
-
-        # Verify transformation by showing transformed content
-        echo ""
-        echo "Verifying phar_object.stub.php transformation:"
-        echo "  Line 5 before transformation (from .vanilla):"
-        sed -n '5p' ext/phar/phar_object.stub.php.vanilla 2>/dev/null || echo "    (no .vanilla file)"
-        echo "  Line 5 after transformation:"
-        sed -n '5p' ext/phar/phar_object.stub.php 2>/dev/null || echo "    (file not found)"
-    fi
-fi
+# NOTE: PHAR stub files don't need transformation because we prevent make from
+# regenerating arginfo files (which were already correctly generated during the
+# initial vanilla PHP build). The arginfo.h files are C headers that don't depend
+# on PHP syntax, so they work fine with scrambled PHP.
 
 # Perform incremental rebuild
 echo
