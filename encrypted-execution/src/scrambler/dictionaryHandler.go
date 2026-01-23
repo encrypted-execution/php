@@ -13,7 +13,7 @@ import (
 	"time"
 )
 
-const scrambledDictFile = "scrambled.json"
+const scrambledDictFile = "/var/lib/encrypted-execution/token-map.json"
 
 var KeywordsRegex = regexp.MustCompile( //REGEX found as user @martindilling comment on PHP documentation.
 	"[^a-zA-Z0-9]((a(bstract|nd|rray|s))|" +
@@ -85,6 +85,12 @@ func WriteLineToBuff(s []byte) {
 }
 
 func SerializeMap() {
+	// Ensure directory exists
+	dir := "/var/lib/encrypted-execution"
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		panic(err)
+	}
+
 	encodeFile, err := os.Create(scrambledDictFile)
 
 	if err != nil {

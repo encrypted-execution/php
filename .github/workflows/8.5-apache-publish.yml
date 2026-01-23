@@ -1,0 +1,41 @@
+name: Publish 8.5 Apache on Debian Bookworm
+on:
+    workflow_run:
+     workflows: ["Publish Encrypted Execution Tools"]
+     types:
+      - completed
+    push:
+      branches:
+        - main
+      paths:
+      - '8.5/bookworm/apache/**'
+      - 'encrypted-execution/**'
+      - 'examples/**'
+      - '.github/workflows/8.5-apache-publish.yml'
+jobs:
+    build:
+      if: ${{ github.event_name == 'push' || github.event.workflow_run.conclusion == 'success' }}
+      runs-on: ubuntu-latest
+      permissions:
+        contents: read
+        packages: write
+      steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Build and Push Image
+        run: ./publish-image.sh -g
+        shell: bash
+        working-directory: ./8.5/bookworm/apache/
+        env:
+          headsha: ${{ github.sha }}
+      - name: Run Test Suite
+        run: ./test.sh ${{ github.sha }}
+        shell: bash
+        working-directory: .
+        env:
+          headsha: ${{ github.sha }}

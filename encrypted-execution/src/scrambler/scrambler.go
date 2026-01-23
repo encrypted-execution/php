@@ -27,7 +27,7 @@ type QuotedStringOperator = func(string) string
 
 func init() {
 	dictFlag := flag.String("dict", "", "String: Prexisting scrambled JSON dictionary.")
-	charFlag := flag.Bool("chars", true, "Boolean: Scramble Character Tokens")
+	charFlag := flag.Bool("chars", false, "Boolean: Scramble Character Tokens (DISABLED by default for PHP 8.5 compatibility)")
 	checkEnvs()
 	flag.Parse()
 	dictFile := *dictFlag
@@ -38,7 +38,10 @@ func init() {
 	} else if charScram {
 		InitChar()
 	}
-	checkTokens(lexFile)
+	// Only run checkTokens if character scrambling is enabled
+	if charScram {
+		checkTokens(lexFile)
+	}
 }
 
 func main() {
@@ -55,31 +58,65 @@ func checkTokens(lexFile string) {
 	file, err := ioutil.ReadFile(lexFile)
 	Check(err)
 
-	const tokens = "TOKENS [;:,.|^&+-/*=%!~$<>?@"
-	const spec_case = "[[(){}\"`"
+	// PHP 8.5 compatible: Only modify specific re2c definition lines
+	// We need to do reverse mapping in lex file: if '(' -> ')' in source,
+	// then ')' -> '(' in lex file so it interprets correctly
+
+	const tokensPattern = "TOKENS [;:,.|^&+-/*=%!~$<>?@]"
+	const varOffsetPrefix = "<ST_VAR_OFFSET>{TOKENS}|"
 
 	lines := strings.Split(string(file), "\n")
+	tokensReplaced := false
+	varOffsetReplaced := false
+
 	for i, line := range lines {
-		if strings.Contains(line, tokens) {
-			outLine := tokens
+		trimmed := strings.TrimSpace(line)
+
+		// Only match exact TOKENS macro definition line (not C code)
+		if trimmed == tokensPattern && !tokensReplaced {
+			// Start with original character set
+			outLine := tokensPattern
+			// Replace each scrambled char with its original (reverse mapping)
 			for key, val := range SpecialChar {
-				outLine = strings.Replace(outLine, val, key, 1)
+				// key is the escaped version (like "\\]"), val is what it maps to
+				// We want to replace val with the unescaped key in the character class
+				unescapedKey := strings.Replace(key, "\\", "", -1)
+				outLine = strings.Replace(outLine, val, unescapedKey, 1)
 			}
-			lines[i] = outLine + "]"
-		} else if strings.Contains(line, spec_case) {
-			outLine := spec_case
-			for key, val := range SpecialChar {
-				outLine = strings.Replace(outLine, val, key, 1)
+			lines[i] = outLine
+			tokensReplaced = true
+			fmt.Printf("Replaced TOKENS definition at line %d\n", i+1)
+		} else if strings.Contains(trimmed, varOffsetPrefix) && strings.Contains(trimmed, "[[") && !varOffsetReplaced {
+			// Handle the ST_VAR_OFFSET line - original format varies by PHP version
+			// Find the character class after the | and before the ] {
+			start := strings.Index(line, "|")
+			end := strings.Index(line[start:], "]")
+			if start != -1 && end != -1 {
+				// Extract the character class
+				charClass := line[start+1 : start+end]
+				// Apply reverse mapping to special characters
+				for key, val := range SpecialChar {
+					unescapedKey := strings.Replace(key, "\\", "", -1)
+					charClass = strings.Replace(charClass, val, unescapedKey, 1)
+				}
+				// Reconstruct the line
+				lines[i] = line[:start+1] + charClass + line[start+end:]
+				varOffsetReplaced = true
+				fmt.Printf("Replaced ST_VAR_OFFSET TOKENS usage at line %d\n", i+1)
 			}
-			lines[i] = "<ST_VAR_OFFSET>{TOKENS}|" + outLine + "] {"
 		}
 	}
+
+	// If we didn't find expected patterns, log warning but don't fail
+	if !tokensReplaced {
+		fmt.Println("Warning: TOKENS definition not found - character token scrambling may not work")
+	}
+
 	output := strings.Join(lines, "\n")
 	err = ioutil.WriteFile(lexFile, []byte(output), 0644)
 	if err != nil {
 		log.Fatalln(err)
 	}
-
 }
 
 func scanLines(fileIn string, flag []byte, scanNextLine bool) {
