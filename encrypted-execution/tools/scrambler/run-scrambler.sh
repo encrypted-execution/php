@@ -23,33 +23,39 @@ if [ ! -f "$LEX_FILE.pristine" ]; then
     cp "$YACC_FILE" "$YACC_FILE.pristine"
 fi
 
+# For lexer patching approach, we need:
+# 1. Dictionary with keyword AND symbol scrambling
+# 2. Scrambled lexer for keywords + patched for symbols
+# 3. Pristine parser (expects original symbols like ';')
+
 # Always restore from pristine before scrambling
 echo "Restoring pristine lex/yacc files..."
 cp "$LEX_FILE.pristine" "$LEX_FILE"
 cp "$YACC_FILE.pristine" "$YACC_FILE"
 
-# Run the scrambler
-# Symbol scrambling is DISABLED by default due to complex edge cases with string interpolation
-# Set SCRAMBLE_SYMBOLS=true to enable symbol scrambling
-if [ "${SCRAMBLE_SYMBOLS:-false}" = "true" ]; then
-    echo "Running scrambler with symbol scrambling enabled..."
-    if [ -f "$DICT_FILE" ]; then
-        echo "  Using existing dictionary: $DICT_FILE"
-        /usr/local/bin/php-scrambler --dict="$DICT_FILE" --chars
-    else
-        echo "  Generating new dictionary with symbols"
-        /usr/local/bin/php-scrambler --chars
-    fi
+# Run the scrambler with symbol scrambling to generate dictionary and scramble keywords
+echo "Running scrambler with symbol scrambling enabled..."
+if [ -f "$DICT_FILE" ]; then
+    echo "  Using existing dictionary: $DICT_FILE"
+    /usr/local/bin/php-scrambler --dict="$DICT_FILE" --chars
 else
-    echo "Running scrambler (keywords only, symbols disabled)..."
-    if [ -f "$DICT_FILE" ]; then
-        echo "  Using existing dictionary: $DICT_FILE"
-        /usr/local/bin/php-scrambler --dict="$DICT_FILE"
-    else
-        echo "  Generating new dictionary"
-        /usr/local/bin/php-scrambler
-    fi
+    echo "  Generating new dictionary with symbols"
+    /usr/local/bin/php-scrambler --chars
 fi
+
+# The scrambler modified BOTH lexer (keywords + symbols) and parser (symbols)
+# For lexer patching to work:
+# - Keep the scrambled lexer (has scrambled keywords)
+# - Restore pristine parser (expects original symbols)
+# - Patch lexer to add symbol mapping rules
+echo
+echo "Restoring pristine parser (will expect original symbols)..."
+cp "$YACC_FILE.pristine" "$YACC_FILE"
+
+# Patch the lexer to add rules that map scrambled symbols back to original
+echo
+echo "Patching PHP lexer to recognize scrambled symbols..."
+/usr/local/encrypted-execution/patch-lexer-symbols.sh "$DICT_FILE" "$LEX_FILE"
 
 echo
 echo "Scrambling complete!"

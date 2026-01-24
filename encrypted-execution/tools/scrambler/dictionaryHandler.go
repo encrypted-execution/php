@@ -119,14 +119,31 @@ var CharStrRegex = regexp.MustCompile("(\")[^\\w\"]{2,}[ \"]")
 // - '>', '<', '?' cause PHP tag issues
 // - '$' causes variable issues
 // - '/', '*' cause comment issues
+// SYMBOL SCRAMBLING CONSTRAINTS:
+//
+// Brackets are EXCLUDED - hard-coded in PHP's lexer:
+// - ( ) for function calls and grouping
+// - [ ] for array access: $array['key']
+// - { } for string interpolation: "text {$var} more"
+//
+// Multi-character operators are EXCLUDED - recognized as single tokens:
+// - = forms: ==, ===, !=, !==, <=, >=, =>, +=, -=, *=, /=, %=, .=, etc.
+// - & forms: &&, &=
+// - | forms: ||, |=
+// - ! forms: !=, !==
+// - - forms: --, -=, ->
+// - + forms: ++, +=
+// - ^ forms: ^=
+// - % forms: %=
+//
+// SAFE symbols (standalone, don't form multi-char operators):
 var symbolChars = [...]string{
-	"(", ")", "[", "]", "{", "}",           // Brackets and braces
-	";", ",", ":",                          // Separators
-	"-", "+", "=", "%",                     // Operators (safe subset)
-	"~", "^", "&", "|", "!",                // Bitwise and logical
-	"@",                                     // Error suppression
+	";",   // Statement terminator
+	",",   // Comma separator
+	"@",   // Error suppression
+	"~",   // Bitwise NOT (standalone operator)
 }
-var specialChars = []string{"(", ")", "[", "]", "{", "}", ";"}
+var specialChars = []string{";"}
 
 func shuffle() []string {
 	r := rand.New(rand.NewSource(time.Now().Unix()))
@@ -174,20 +191,7 @@ func permutationGen() {
 		EEWords[char], permutation = permutation[0], permutation[1:]
 	}
 
-	// Avoid problematic mappings:
-	// - Brackets shouldn't map to their counterparts to avoid nesting confusion
-	// - Braces shouldn't map to brackets and vice versa
-	problematic := (EEWords["("] == ")" || EEWords[")"] == "(" ||
-		EEWords["["] == "]" || EEWords["]"] == "[" ||
-		EEWords["{"] == "}" || EEWords["}"] == "{" ||
-		EEWords["("] == "[" || EEWords["("] == "]" ||
-		EEWords[")"] == "[" || EEWords[")"] == "]" ||
-		EEWords["{"] == "(" || EEWords["{"] == ")" ||
-		EEWords["}"] == "(" || EEWords["}"] == ")")
-
-	if problematic {
-		permutationGen()
-	}
+	// No bracket pairing constraints needed since brackets are excluded from scrambling
 	return
 }
 

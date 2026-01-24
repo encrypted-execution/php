@@ -11,7 +11,15 @@ import re
 import sys
 
 def transform_php_section(php_code, dictionary, symbol_dict):
-    """Transform a single PHP code section using the dictionary."""
+    """Transform a single PHP code section using the dictionary.
+
+    Handles PHP's complex string interpolation:
+    - Single-quoted strings: No interpolation, symbols NOT scrambled
+    - Double-quoted strings: Variable interpolation supported
+      - String interpolation braces {...} are part of PHP's lexer and CANNOT be scrambled
+      - They must remain as { and } even in transformed code
+      - Other symbols inside/outside interpolation are NOT scrambled (string content)
+    """
 
     # First pass: Transform multi-character keywords (word-boundary safe)
     for original, scrambled in dictionary.items():
@@ -19,7 +27,7 @@ def transform_php_section(php_code, dictionary, symbol_dict):
             pattern = r'\b' + re.escape(original) + r'\b'
             php_code = re.sub(pattern, scrambled, php_code)
 
-    # Second pass: Transform single-character symbols (NOT inside strings)
+    # Second pass: Transform single-character symbols with proper string handling
     if symbol_dict:
         result = []
         in_string = False
@@ -48,12 +56,25 @@ def transform_php_section(php_code, dictionary, symbol_dict):
                 in_string = True
                 string_char = char
                 result.append(char)
+                i += 1
+                continue
             elif in_string and char == string_char:
                 in_string = False
                 string_char = None
                 result.append(char)
-            elif not in_string and char in symbol_dict:
-                # Transform symbol outside of strings
+                i += 1
+                continue
+
+            # Inside any string (single or double-quoted): DON'T scramble
+            # This includes string interpolation syntax in double-quoted strings
+            # because {$var} is hard-coded in PHP's lexer and can't be scrambled
+            if in_string:
+                result.append(char)
+                i += 1
+                continue
+
+            # Not in string: scramble symbols
+            if char in symbol_dict:
                 result.append(symbol_dict[char])
             else:
                 result.append(char)
