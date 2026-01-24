@@ -45,35 +45,87 @@ for original, scrambled in dictionary.items():
 
 print(f"Found {len(symbol_mappings)} symbol mappings")
 
-# For each symbol mapping, add a lexer rule that recognizes the scrambled
-# version and returns the original token
+# PHP lexer uses {TOKENS} pattern which matches any token character
+# We need to add rules BEFORE that pattern to intercept scrambled symbols
 #
-# Example: if ; -> @, add:
-# <ST_IN_SCRIPTING>"@" { return ';'; }
+# Example: if ; -> ~, add BEFORE the {TOKENS} rule:
+# <ST_IN_SCRIPTING>"~" { RETURN_TOKEN(';'); }
 #
-# This way, scrambled PHP files work because the lexer maps @ back to ;
+# This way, scrambled PHP files work because the lexer maps ~ back to ;
+
+# Find the {TOKENS} rule
+tokens_pattern = r'<ST_IN_SCRIPTING>\{TOKENS\}\s*\{'
+match = re.search(tokens_pattern, content)
+
+if not match:
+    print("ERROR: Could not find <ST_IN_SCRIPTING>{{TOKENS}} pattern in lexer!")
+    sys.exit(1)
+
+insertion_point = match.start()
+print(f"Found {{TOKENS}} rule at position {insertion_point}")
+
+# Find ST_VAR_OFFSET{{TOKENS}} pattern for string interpolation context
+var_offset_pattern = r'<ST_VAR_OFFSET>\{TOKENS\}'
+var_offset_match = re.search(var_offset_pattern, content)
+
+if not var_offset_match:
+    print("WARNING: Could not find <ST_VAR_OFFSET>{{TOKENS}} pattern - string interpolation may not work!")
+    var_offset_insertion = None
+else:
+    var_offset_insertion = var_offset_match.start()
+    print(f"Found ST_VAR_OFFSET{{TOKENS}} rule at position {var_offset_insertion}")
+
+# Build rules for all scrambled symbols
+in_scripting_rules = []
+var_offset_rules = []
 
 for original, scrambled in symbol_mappings.items():
     print(f"  {original} -> {scrambled}")
 
-    # Find the lexer rule for the original symbol
-    # Pattern: <ST_IN_SCRIPTING>";" { return ';'; }
-    pattern = f'<ST_IN_SCRIPTING>"{re.escape(original)}"'
+    # Escape quotes in the character for the rule
+    escaped_original = original.replace("'", "\\'")
+    escaped_scrambled = scrambled.replace('"', '\\"')
 
-    if pattern in content:
-        # Find the full rule
-        rule_start = content.index(pattern)
-        rule_end = content.index('}', rule_start) + 1
-        original_rule = content[rule_start:rule_end]
+    # Create rule for ST_IN_SCRIPTING
+    rule_in_scripting = f'<ST_IN_SCRIPTING>"{escaped_scrambled}" {{\n\tRETURN_TOKEN(\'{escaped_original}\');\n}}\n\n'
+    in_scripting_rules.append(rule_in_scripting)
 
-        # Create new rule for scrambled symbol that returns original token
-        # <ST_IN_SCRIPTING>"@" { return ';'; }
-        new_rule = original_rule.replace(f'"{original}"', f'"{scrambled}"', 1)
+    # Create rule for ST_VAR_OFFSET (for string interpolation)
+    rule_var_offset = f'<ST_VAR_OFFSET>"{escaped_scrambled}" {{\n\tRETURN_TOKEN(\'{escaped_original}\');\n}}\n\n'
+    var_offset_rules.append(rule_var_offset)
 
-        # Insert new rule after original rule
-        content = content[:rule_end] + '\n' + new_rule + content[rule_end:]
+# Insert ST_IN_SCRIPTING rules before ST_IN_SCRIPTING{{TOKENS}}
+in_scripting_text = ''.join(in_scripting_rules)
+content = content[:insertion_point] + in_scripting_text + content[insertion_point:]
 
-        print(f"    Added rule: {new_rule.strip()}")
+# Adjust var_offset_insertion point if it's after our first insertion
+if var_offset_insertion:
+    if var_offset_insertion > insertion_point:
+        var_offset_insertion += len(in_scripting_text)
+
+    # Insert ST_VAR_OFFSET rules before ST_VAR_OFFSET{{TOKENS}}
+    var_offset_text = ''.join(var_offset_rules)
+    content = content[:var_offset_insertion] + var_offset_text + content[var_offset_insertion:]
+
+    print(f"Added {len(in_scripting_rules)} rules for ST_IN_SCRIPTING and {len(var_offset_rules)} for ST_VAR_OFFSET")
+
+# Fix the implicit semicolon in ?> tag handling
+# The ?> tag provides an implicit semicolon, but the scrambler changed it
+# We need to restore it to use the original ';' since we're using pristine parser
+print("\nFixing implicit semicolon in ?> tag handler...")
+implicit_semi_pattern = r"RETURN_TOKEN\('[^']+'\);  /\* implicit '[^']+' at php-end tag \*/"
+match = re.search(implicit_semi_pattern, content)
+
+if match:
+    # Replace with original semicolon
+    content = re.sub(
+        implicit_semi_pattern,
+        "RETURN_TOKEN(';');  /* implicit ';' at php-end tag */",
+        content
+    )
+    print("  Restored implicit semicolon to original ';'")
+else:
+    print("  WARNING: Could not find implicit semicolon pattern")
 
 # Write modified lexer file
 with open(lex_file, 'w') as f:

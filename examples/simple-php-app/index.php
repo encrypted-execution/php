@@ -16,7 +16,7 @@ $_SESSION['visits']++;
 $message = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['name'])) {
     $name = htmlspecialchars($_POST['name']);
-    $message = "Hello, {$name}! Welcome to Encrypted Execution PHP.";
+    $message = "Hello, $name! Welcome to Encrypted Execution PHP.";
 }
 
 // Get PHP version and configuration
@@ -205,11 +205,11 @@ sort($extensions);
         </header>
 
         <div class="content">
-            <?php if ($message): ?>
-                <div class="success-message">
-                    <strong>✓ Success!</strong> <?php echo $message; ?>
-                </div>
-            <?php endif; ?>
+            <?php if ($message) {
+                echo '<div class="success-message">';
+                echo '<strong>✓ Success!</strong> ' . $message;
+                echo '</div>';
+            } ?>
 
             <div class="card">
                 <h2>Interactive Demo</h2>
@@ -262,12 +262,14 @@ sort($extensions);
             <div class="card">
                 <h2>Loaded Extensions</h2>
                 <div class="extensions">
-                    <?php foreach (array_slice($extensions, 0, 30) as $ext): ?>
-                        <span class="extension-tag"><?php echo $ext; ?></span>
-                    <?php endforeach; ?>
-                    <?php if (count($extensions) > 30): ?>
-                        <span class="extension-tag">+<?php echo count($extensions) - 30; ?> more</span>
-                    <?php endif; ?>
+                    <?php
+                    foreach (array_slice($extensions, 0, 30) as $ext) {
+                        echo '<span class="extension-tag">' . $ext . '</span>';
+                    }
+                    if (count($extensions) > 30) {
+                        echo '<span class="extension-tag">+' . (count($extensions) - 30) . ' more</span>';
+                    }
+                    ?>
                 </div>
             </div>
 
