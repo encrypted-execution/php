@@ -6,7 +6,7 @@
 set -euo pipefail
 
 DICT_FILE="/var/lib/encrypted-execution/token-map.json"
-TRANSFORM_SCRIPT="/usr/local/bin/transform-php.py"
+TRANSFORM_SCRIPT="/usr/local/bin/token-aware-transformer.php"
 TIMEOUT_SECONDS=10  # Max time per file transformation
 
 echo "=================================================="
@@ -71,7 +71,7 @@ for pear_file in "${pear_files[@]}"; do
         # Transform with timeout to prevent hangs
         # Temporarily disable exit on error for this command
         set +e
-        timeout $TIMEOUT_SECONDS python3 "$TRANSFORM_SCRIPT" "$pear_file.orig" "$pear_file" "$DICT_FILE" >/dev/null 2>&1
+        timeout $TIMEOUT_SECONDS "$TRANSFORM_SCRIPT" "$pear_file.orig" "$pear_file" "$DICT_FILE" >/dev/null 2>&1
         exit_code=$?
         set -e
 
