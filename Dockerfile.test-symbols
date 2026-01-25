@@ -6,7 +6,7 @@ FROM golang:1.21-bookworm AS builder
 WORKDIR /build
 
 # Copy scrambler source
-COPY encrypted-execution/tools/scrambler/*.go encrypted-execution/tools/scrambler/go.mod ./
+COPY encrypted-execution/src/scrambler/*.go encrypted-execution/src/scrambler/go.mod ./
 
 # Build scrambler
 RUN go build -o php-scrambler .
@@ -14,14 +14,14 @@ RUN go build -o php-scrambler .
 # Runtime stage
 FROM debian:bookworm-slim
 
-# Install Python for transformation script
-RUN apt-get update && apt-get install -y python3 && rm -rf /var/lib/apt/lists/*
+# Install PHP for transformation script
+RUN apt-get update && apt-get install -y php-cli && rm -rf /var/lib/apt/lists/*
 
 # Copy built scrambler
 COPY --from=builder /build/php-scrambler /usr/local/bin/
 
 # Copy token-aware transformation script
-COPY encrypted-execution/tools/scrambler/token-aware-transformer.php /usr/local/bin/
+COPY encrypted-execution/src/transformer/token-aware-transformer.php /usr/local/bin/
 RUN chmod +x /usr/local/bin/token-aware-transformer.php
 
 # Create test directory

@@ -43,7 +43,7 @@ echo
 
 # Transform the PHP file
 echo "Transforming PHP file with symbols..."
-python3 /usr/local/bin/transform-php.py \
+/usr/local/bin/token-aware-transformer.php \
     /test/test.php \
     /test/test-scrambled.php \
     /var/lib/encrypted-execution/token-map.json
