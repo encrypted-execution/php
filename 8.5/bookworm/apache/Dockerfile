@@ -208,7 +208,7 @@ COPY --from=scrambler-builder /build/php-scrambler /usr/local/bin/
 RUN chmod +x /usr/local/bin/php-scrambler
 
 # Copy token-aware PHP transformer
-COPY encrypted-execution/tools/scrambler/token-aware-transformer.php /usr/local/bin/
+COPY encrypted-execution/src/transformer/token-aware-transformer.php /usr/local/bin/
 RUN chmod +x /usr/local/bin/token-aware-transformer.php
 
 # Copy scripts
