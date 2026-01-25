@@ -62,7 +62,10 @@ func checkTokens(lexFile string) {
 	// We need to do reverse mapping in lex file: if '(' -> ')' in source,
 	// then ')' -> '(' in lex file so it interprets correctly
 
-	const tokensPattern = "TOKENS [;:,.|^&+-/*=%!~$<>?@]"
+	// Original TOKENS pattern from PHP source
+	const originalTokensPattern = "TOKENS [;:,.|^&+-/*=%!~$<>?@]"
+	// Expanded pattern with our additional symbols (- at end to avoid range issues)
+	const expandedTokensPattern = "TOKENS [;:,.|^&+/*=%!~$<>?@\\[\\]{}()-]"
 	const varOffsetPrefix = "<ST_VAR_OFFSET>{TOKENS}|"
 
 	lines := strings.Split(string(file), "\n")
@@ -72,38 +75,17 @@ func checkTokens(lexFile string) {
 	for i, line := range lines {
 		trimmed := strings.TrimSpace(line)
 
-		// Only match exact TOKENS macro definition line (not C code)
-		if trimmed == tokensPattern && !tokensReplaced {
-			// Start with original character set
-			outLine := tokensPattern
-			// Replace each scrambled char with its original (reverse mapping)
-			for key, val := range SpecialChar {
-				// key is the escaped version (like "\\]"), val is what it maps to
-				// We want to replace val with the unescaped key in the character class
-				unescapedKey := strings.Replace(key, "\\", "", -1)
-				outLine = strings.Replace(outLine, val, unescapedKey, 1)
-			}
-			lines[i] = outLine
+		// Match either original or expanded TOKENS pattern
+		if (trimmed == originalTokensPattern || trimmed == expandedTokensPattern) && !tokensReplaced {
+			// Simply expand to include all our symbols without reverse mapping
+			// The scanLines() function will handle the actual symbol transformation
+			lines[i] = expandedTokensPattern
 			tokensReplaced = true
 			fmt.Printf("Replaced TOKENS definition at line %d\n", i+1)
 		} else if strings.Contains(trimmed, varOffsetPrefix) && strings.Contains(trimmed, "[[") && !varOffsetReplaced {
-			// Handle the ST_VAR_OFFSET line - original format varies by PHP version
-			// Find the character class after the | and before the ] {
-			start := strings.Index(line, "|")
-			end := strings.Index(line[start:], "]")
-			if start != -1 && end != -1 {
-				// Extract the character class
-				charClass := line[start+1 : start+end]
-				// Apply reverse mapping to special characters
-				for key, val := range SpecialChar {
-					unescapedKey := strings.Replace(key, "\\", "", -1)
-					charClass = strings.Replace(charClass, val, unescapedKey, 1)
-				}
-				// Reconstruct the line
-				lines[i] = line[:start+1] + charClass + line[start+end:]
-				varOffsetReplaced = true
-				fmt.Printf("Replaced ST_VAR_OFFSET TOKENS usage at line %d\n", i+1)
-			}
+			// Handle the ST_VAR_OFFSET line - just note it, scanLines will transform it
+			varOffsetReplaced = true
+			fmt.Printf("Found ST_VAR_OFFSET TOKENS usage at line %d (will be transformed by scanLines)\n", i+1)
 		}
 	}
 
@@ -173,6 +155,16 @@ func substituteWordsInString(line string) string {
 
 		matchedRegex = strings.TrimSuffix(strings.TrimPrefix(matchedRegex, prefix), suffix)
 		key := strings.TrimPrefix(matchedRegex, "\"")
+
+		// CRITICAL: Skip magic constants - they must never be scrambled
+		if MagicConstants[key] || MagicConstants[strings.ToUpper(key)] {
+			// Don't scramble this token, move to next match
+			matchedRegex = KeywordsRegex.FindString(line[index[1]:])
+			if matchedRegex == "" {
+				break
+			}
+			continue
+		}
 
 		if _, ok := GetScrambled(key); ok || PreMadeDict {
 			key, _ = GetScrambled(key)

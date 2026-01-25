@@ -33,6 +33,19 @@ var KeywordsRegex = regexp.MustCompile( //REGEX found as user @martindilling com
 		"(break|list|(x)?or|var|while)|" +
 		"(string|object|list|int(eger)?|real|float|[^_]AND|[^(R|_|F)(X)?)](X)?OR))[^a-zA-Z0-9]")
 
+// PHP magic constants that must NEVER be scrambled
+// These are compile-time constants that PHP replaces with values
+var MagicConstants = map[string]bool{
+	"__LINE__":     true,
+	"__FILE__":     true,
+	"__DIR__":      true,
+	"__FUNCTION__": true,
+	"__CLASS__":    true,
+	"__TRAIT__":    true,
+	"__METHOD__":   true,
+	"__NAMESPACE__": true,
+}
+
 var EEWords = make(map[string]string)
 var SpecialChar = make(map[string]string)
 var PreMadeDict = false
@@ -50,6 +63,12 @@ func InitEEWords(filename string) {
 
 func AddToEEWords(key string) bool {
 	var ok bool
+
+	// CRITICAL: Never scramble magic constants
+	if MagicConstants[key] {
+		return false
+	}
+
 	if _, ok = EEWords[key]; ok {
 		return false
 	} else {
@@ -112,8 +131,38 @@ var CharMatches = []string{}
 
 var CharStrRegex = regexp.MustCompile("(\")[^\\w\"]{2,}[ \"]")
 
-var symbolChars = [...]string{"(", ")", "]", "-", "~", "^", "&", "@", "!", "|", "+", ":", "=", ",", "%"}
-var specialChars = []string{"(", ")", "]"}
+// Expanded symbol set for comprehensive scrambling
+// Note: Some symbols are excluded due to tokenization issues:
+// - '[' causes variable parsing issues in strings
+// - '.' causes decimal number issues
+// - '>', '<', '?' cause PHP tag issues
+// - '$' causes variable issues
+// - '/', '*' cause comment issues
+// SYMBOL SCRAMBLING CONSTRAINTS:
+//
+// Brackets are EXCLUDED - hard-coded in PHP's lexer:
+// - ( ) for function calls and grouping
+// - [ ] for array access: $array['key']
+// - { } for string interpolation: "text {$var} more"
+//
+// Multi-character operators are EXCLUDED - recognized as single tokens:
+// - = forms: ==, ===, !=, !==, <=, >=, =>, +=, -=, *=, /=, %=, .=, etc.
+// - & forms: &&, &=
+// - | forms: ||, |=
+// - ! forms: !=, !==
+// - - forms: --, -=, ->
+// - + forms: ++, +=
+// - ^ forms: ^=
+// - % forms: %=
+//
+// SAFE symbols (standalone, don't form multi-char operators):
+var symbolChars = [...]string{
+	";",   // Statement terminator
+	",",   // Comma separator
+	"@",   // Error suppression
+	"~",   // Bitwise NOT (standalone operator)
+}
+var specialChars = []string{";"}
 
 func shuffle() []string {
 	r := rand.New(rand.NewSource(time.Now().Unix()))
@@ -128,7 +177,8 @@ func shuffle() []string {
 func InitChar() {
 	// create Char Matchers
 	addCharMatches(specialChars, []string{"\"", "'"})
-	addCharMatches([]string{"-", "~", "^", "&", "@", "!", "|", "+", ":", "=", ",", "%"}, []string{"'"})
+	// Add matches for other symbols (only in single quotes to be safer)
+	addCharMatches([]string{"-", "+", "=", "%", "~", "^", "&", "@", "!", "|", ":", ","}, []string{"'"})
 
 	if !PreMadeDict {
 		permutationGen()
@@ -136,10 +186,12 @@ func InitChar() {
 
 	for _, char := range specialChars {
 		out := EEWords[char]
-		if char == "]" {
-			char = "\\]"
+		// Escape special regex characters
+		escaped := char
+		if char == "]" || char == "[" || char == "{" || char == "}" {
+			escaped = "\\" + char
 		}
-		SpecialChar[char] = out
+		SpecialChar[escaped] = out
 	}
 }
 
@@ -158,9 +210,7 @@ func permutationGen() {
 		EEWords[char], permutation = permutation[0], permutation[1:]
 	}
 
-	if EEWords["("] == "]" || EEWords[")"] == "]" {
-		permutationGen()
-	}
+	// No bracket pairing constraints needed since brackets are excluded from scrambling
 	return
 }
 
