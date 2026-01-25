@@ -87,8 +87,8 @@ if [ "$SCRAMBLE_ON_START" = "true" ]; then
                 # Backup original
                 cp "$php_file" "$php_file.vanilla"
 
-                # Transform using the dictionary
-                if python3 /usr/local/bin/transform-php.py "$php_file.vanilla" "$php_file" "$DICT_FILE" >/dev/null 2>&1; then
+                # Transform using the token-aware dictionary transformer
+                if /usr/local/bin/token-aware-transformer.php "$php_file.vanilla" "$php_file" "$DICT_FILE" >/dev/null 2>&1; then
                     success_count=$((success_count + 1))
                 else
                     echo "  Warning: Failed to transform $php_file"

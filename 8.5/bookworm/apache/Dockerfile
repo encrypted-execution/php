@@ -207,9 +207,9 @@ RUN mkdir -p $ENCRYPTED_EXECUTION_PATH
 COPY --from=scrambler-builder /build/php-scrambler /usr/local/bin/
 RUN chmod +x /usr/local/bin/php-scrambler
 
-# Copy Python transformer
-COPY encrypted-execution/tools/scrambler/transform-php.py /usr/local/bin/
-RUN chmod +x /usr/local/bin/transform-php.py
+# Copy token-aware PHP transformer
+COPY encrypted-execution/tools/scrambler/token-aware-transformer.php /usr/local/bin/
+RUN chmod +x /usr/local/bin/token-aware-transformer.php
 
 # Copy scripts
 COPY encrypted-execution/tools/scrambler/run-scrambler.sh $ENCRYPTED_EXECUTION_PATH/

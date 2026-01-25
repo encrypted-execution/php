@@ -20,9 +20,9 @@ RUN apt-get update && apt-get install -y python3 && rm -rf /var/lib/apt/lists/*
 # Copy built scrambler
 COPY --from=builder /build/php-scrambler /usr/local/bin/
 
-# Copy transformation script
-COPY encrypted-execution/tools/scrambler/transform-php.py /usr/local/bin/
-RUN chmod +x /usr/local/bin/transform-php.py
+# Copy token-aware transformation script
+COPY encrypted-execution/tools/scrambler/token-aware-transformer.php /usr/local/bin/
+RUN chmod +x /usr/local/bin/token-aware-transformer.php
 
 # Create test directory
 WORKDIR /test

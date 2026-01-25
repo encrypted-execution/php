@@ -3,7 +3,7 @@
  * Copyright (c) 2020 Polyverse Corporation
  */
 
-include 'snip-transform.php';
+include 'snip-transform-v2.php';
 $long_opts = array("replace", "test", "dump", "phar", "inc", "dictionary:", "memory_limit::");
 
 set_error_handler("error_handle", E_USER_ERROR);
