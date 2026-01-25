@@ -1,0 +1,15 @@
+{
+    "function": "FUNC",
+    "return": "RET",
+    "if": "IF_KW",
+    "else": "ELSE_KW",
+    "echo": "ECHO_KW",
+    "new": "NEW_KW",
+    "class": "CLASS_KW",
+    "public": "PUB",
+    "private": "PRIV",
+    "protected": "PROT",
+    "static": "STAT",
+    ";": "~",
+    ",": "|"
+}
