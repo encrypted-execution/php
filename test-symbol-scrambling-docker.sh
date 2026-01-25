@@ -23,7 +23,8 @@ echo
 # Show the dictionary
 echo "Generated dictionary:"
 echo "----------------------------------------"
-python3 -m json.tool /var/lib/encrypted-execution/token-map.json
+cat /var/lib/encrypted-execution/token-map.json
+echo ""
 echo "----------------------------------------"
 echo
 
