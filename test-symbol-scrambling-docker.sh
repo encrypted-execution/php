@@ -23,7 +23,8 @@ echo
 # Show the dictionary
 echo "Generated dictionary:"
 echo "----------------------------------------"
-python3 -m json.tool /var/lib/encrypted-execution/token-map.json
+cat /var/lib/encrypted-execution/token-map.json
+echo ""
 echo "----------------------------------------"
 echo
 
@@ -43,7 +44,7 @@ echo
 
 # Transform the PHP file
 echo "Transforming PHP file with symbols..."
-python3 /usr/local/bin/transform-php.py \
+/usr/local/bin/token-aware-transformer.php \
     /test/test.php \
     /test/test-scrambled.php \
     /var/lib/encrypted-execution/token-map.json

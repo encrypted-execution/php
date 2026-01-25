@@ -33,6 +33,19 @@ var KeywordsRegex = regexp.MustCompile( //REGEX found as user @martindilling com
 		"(break|list|(x)?or|var|while)|" +
 		"(string|object|list|int(eger)?|real|float|[^_]AND|[^(R|_|F)(X)?)](X)?OR))[^a-zA-Z0-9]")
 
+// PHP magic constants that must NEVER be scrambled
+// These are compile-time constants that PHP replaces with values
+var MagicConstants = map[string]bool{
+	"__LINE__":     true,
+	"__FILE__":     true,
+	"__DIR__":      true,
+	"__FUNCTION__": true,
+	"__CLASS__":    true,
+	"__TRAIT__":    true,
+	"__METHOD__":   true,
+	"__NAMESPACE__": true,
+}
+
 var EEWords = make(map[string]string)
 var SpecialChar = make(map[string]string)
 var PreMadeDict = false
@@ -50,6 +63,12 @@ func InitEEWords(filename string) {
 
 func AddToEEWords(key string) bool {
 	var ok bool
+
+	// CRITICAL: Never scramble magic constants
+	if MagicConstants[key] {
+		return false
+	}
+
 	if _, ok = EEWords[key]; ok {
 		return false
 	} else {
