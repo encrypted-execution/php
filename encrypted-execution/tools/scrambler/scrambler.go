@@ -156,6 +156,16 @@ func substituteWordsInString(line string) string {
 		matchedRegex = strings.TrimSuffix(strings.TrimPrefix(matchedRegex, prefix), suffix)
 		key := strings.TrimPrefix(matchedRegex, "\"")
 
+		// CRITICAL: Skip magic constants - they must never be scrambled
+		if MagicConstants[key] || MagicConstants[strings.ToUpper(key)] {
+			// Don't scramble this token, move to next match
+			matchedRegex = KeywordsRegex.FindString(line[index[1]:])
+			if matchedRegex == "" {
+				break
+			}
+			continue
+		}
+
 		if _, ok := GetScrambled(key); ok || PreMadeDict {
 			key, _ = GetScrambled(key)
 		} else {

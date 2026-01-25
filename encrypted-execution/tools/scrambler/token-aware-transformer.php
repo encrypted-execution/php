@@ -69,7 +69,42 @@ class TokenAwareTransformer {
         T_WHITESPACE,
         T_NUM_STRING,
         T_LNUMBER,
-        T_DNUMBER
+        T_DNUMBER,
+        // PHP magic constants - these must never be transformed
+        T_DIR,
+        T_FILE,
+        T_LINE,
+        T_CLASS_C,
+        T_TRAIT_C,
+        T_METHOD_C,
+        T_FUNC_C,
+        T_NS_C
+    ];
+
+    // PHP language keyword token types that should NEVER be transformed
+    // These are reserved language keywords
+    // Note: Only include tokens that exist in PHP 8.5
+    private const KEYWORD_TOKEN_TYPES = [
+        T_ABSTRACT, T_ARRAY, T_AS,
+        T_BREAK, T_CALLABLE, T_CASE, T_CATCH, T_CLASS, T_CLONE, T_CONST, T_CONTINUE,
+        T_DECLARE, T_DEFAULT, T_DO,
+        T_ECHO, T_ELSE, T_ELSEIF, T_EMPTY, T_ENDDECLARE, T_ENDFOR, T_ENDFOREACH,
+        T_ENDIF, T_ENDSWITCH, T_ENDWHILE, T_ENUM, T_EVAL, T_EXTENDS,
+        T_FINAL, T_FINALLY, T_FN, T_FOR, T_FOREACH, T_FUNCTION,
+        T_GLOBAL, T_GOTO,
+        T_HALT_COMPILER,
+        T_IF, T_IMPLEMENTS, T_INCLUDE, T_INCLUDE_ONCE, T_INSTANCEOF, T_INSTEADOF, T_INTERFACE, T_ISSET,
+        T_LIST,
+        T_MATCH,
+        T_NAMESPACE, T_NEW,
+        T_PRINT, T_PRIVATE, T_PROTECTED, T_PUBLIC,
+        T_READONLY, T_REQUIRE, T_REQUIRE_ONCE, T_RETURN,
+        T_SWITCH,
+        T_THROW, T_TRAIT, T_TRY,
+        T_UNSET, T_USE,
+        T_VAR,
+        T_WHILE,
+        T_YIELD, T_YIELD_FROM
     ];
 
     public function __construct($dictionaryPath) {
@@ -229,6 +264,11 @@ class TokenAwareTransformer {
             return $content;
         }
 
+        // CRITICAL FIX: Never transform PHP language keyword tokens
+        if (in_array($type, self::KEYWORD_TOKEN_TYPES)) {
+            return $content;
+        }
+
         // T_STRING is the main token type we need to handle
         // It represents identifiers, keywords, class names, function names, etc.
         if ($type === T_STRING) {
@@ -253,12 +293,8 @@ class TokenAwareTransformer {
             return $content;
         }
 
-        // For other token types, transform if the lowercase version is in dictionary
-        $lower = strtolower($content);
-        if (isset($this->dictionary[$lower])) {
-            return $this->dictionary[$lower];
-        }
-
+        // For any remaining token types, DO NOT transform
+        // This is a safe fallback to prevent transforming unknown token types
         return $content;
     }
 
