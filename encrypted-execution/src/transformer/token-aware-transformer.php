@@ -328,6 +328,12 @@ class TokenAwareTransformer {
             return $content;
         }
 
+        // Check if this is a function call (identifier followed by '(')
+        // Built-in functions like stripos(), strtolower(), etc. must not be transformed
+        if ($this->isFunctionCall($tokens, $i)) {
+            return $content;
+        }
+
         // Check if this is a property type declaration (PHP 7.4+)
         if ($this->isPropertyType($tokens, $i)) {
             if (in_array($lower, self::TYPE_NAMES)) {
@@ -385,6 +391,12 @@ class TokenAwareTransformer {
         return $prevLower === 'function';
     }
 
+    private function isFunctionCall($tokens, $currentIndex) {
+        // Check if next meaningful token is '(' which indicates a function call
+        $next = $this->getNextMeaningfulToken($tokens, $currentIndex);
+        return $next === '(';
+    }
+
     private function isPropertyType($tokens, $currentIndex) {
         // Check if this is a type in a property declaration
         // Pattern: (public|private|protected|var) [static] [readonly] TYPE $property
@@ -417,6 +429,21 @@ class TokenAwareTransformer {
 
     private function getPrevMeaningfulToken($tokens, $currentIndex) {
         for ($i = $currentIndex - 1; $i >= 0; $i--) {
+            $token = $tokens[$i];
+
+            // Skip whitespace and comments
+            if (is_array($token) && in_array($token[0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT])) {
+                continue;
+            }
+
+            return $token;
+        }
+
+        return null;
+    }
+
+    private function getNextMeaningfulToken($tokens, $currentIndex) {
+        for ($i = $currentIndex + 1; $i < count($tokens); $i++) {
             $token = $tokens[$i];
 
             // Skip whitespace and comments
