@@ -286,38 +286,6 @@ class TokenAwareTransformer {
             return $this->transformCast($content);
         }
 
-        // Handle type-hintable keywords: only protect when in type position
-        // T_CALLABLE and T_ARRAY can be used as type hints
-        if ($type === T_CALLABLE || $type === T_ARRAY) {
-            if ($context->inTypePosition()) {
-                return $content;
-            }
-            // Otherwise transform if in dictionary
-            $lower = strtolower($content);
-            if (isset($this->dictionary[$lower])) {
-                return $this->dictionary[$lower];
-            }
-            return $content;
-        }
-
-        // T_STATIC can be used as a keyword OR a type hint
-        if ($type === T_STATIC) {
-            // If we're in a type position, preserve it
-            if ($context->inTypePosition()) {
-                return $content;
-            }
-            // If after 'new', preserve it (refers to static class)
-            if ($this->isClassName($tokens, $i)) {
-                return $content;
-            }
-            // Otherwise transform if in dictionary
-            $lower = strtolower($content);
-            if (isset($this->dictionary[$lower])) {
-                return $this->dictionary[$lower];
-            }
-            return $content;
-        }
-
         // T_STRING is the main token type we need to handle
         // It represents identifiers, class names, function names, and user-defined types
         if ($type === T_STRING) {
