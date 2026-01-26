@@ -99,7 +99,7 @@ class TokenAwareTransformer {
         T_NAMESPACE, T_NEW,
         T_PRINT, T_PRIVATE, T_PROTECTED, T_PUBLIC,
         T_READONLY, T_REQUIRE, T_REQUIRE_ONCE, T_RETURN,
-        T_SWITCH,
+        T_STATIC, T_SWITCH,
         T_THROW, T_TRAIT, T_TRY,
         T_UNSET, T_USE,
         T_VAR,
