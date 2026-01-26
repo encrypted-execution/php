@@ -334,6 +334,13 @@ class TokenAwareTransformer {
             return $content;
         }
 
+        // Check if this is a class reference before :: (static access)
+        // Identifiers like self, parent, static, ClassName before :: must not be transformed
+        $next = $this->getNextMeaningfulToken($tokens, $i);
+        if (is_array($next) && $next[0] === T_DOUBLE_COLON) {
+            return $content;
+        }
+
         // Check if this is a property type declaration (PHP 7.4+)
         if ($this->isPropertyType($tokens, $i)) {
             if (in_array($lower, self::TYPE_NAMES)) {
