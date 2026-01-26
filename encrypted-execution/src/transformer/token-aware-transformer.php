@@ -337,14 +337,14 @@ class TokenAwareTransformer {
         // Check if this is a class reference before :: (static access)
         // Identifiers like self, parent, static, ClassName before :: must not be transformed
         $next = $this->getNextMeaningfulToken($tokens, $i);
-        if (is_array($next) && $next[0] === T_DOUBLE_COLON) {
+        if (is_array($next) && ($next[0] === T_DOUBLE_COLON || $next[0] === T_PAAMAYIM_NEKUDOTAYIM)) {
             return $content;
         }
 
         // Check if this identifier appears after :: (scope resolution operator)
         // Protects: ClassName::class, self::class, static methods/constants/properties
         $prev = $this->getPrevMeaningfulToken($tokens, $i);
-        if (is_array($prev) && $prev[0] === T_DOUBLE_COLON) {
+        if (is_array($prev) && ($prev[0] === T_DOUBLE_COLON || $prev[0] === T_PAAMAYIM_NEKUDOTAYIM)) {
             return $content;
         }
 
