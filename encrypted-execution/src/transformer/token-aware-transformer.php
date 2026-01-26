@@ -334,6 +334,13 @@ class TokenAwareTransformer {
             }
         }
 
+        // CRITICAL: Don't transform all-uppercase identifiers (constants by convention)
+        // WordPress and other apps use OBJECT, ARRAY_A, etc. as constants
+        // These should not be transformed even if their lowercase version is in the dictionary
+        if (ctype_upper(str_replace('_', '', $content))) {
+            return $content;
+        }
+
         // Transform if in dictionary
         if (isset($this->dictionary[$lower])) {
             return $this->dictionary[$lower];
