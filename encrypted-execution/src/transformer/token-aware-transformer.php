@@ -280,6 +280,12 @@ class TokenAwareTransformer {
             return $content;
         }
 
+        // Handle type cast tokens (T_STRING_CAST, T_INT_CAST, etc.)
+        // These tokens contain both parentheses and type name: "(string)", "(int)", etc.
+        if ($this->isCastToken($type)) {
+            return $this->transformCast($content);
+        }
+
         // Handle type-hintable keywords: only protect when in type position
         // T_CALLABLE and T_ARRAY can be used as type hints
         if ($type === T_CALLABLE || $type === T_ARRAY) {
@@ -446,6 +452,62 @@ class TokenAwareTransformer {
         }
 
         return null;
+    }
+
+    /**
+     * Check if a token type is a cast token
+     */
+    private function isCastToken($type) {
+        static $castTokens = null;
+
+        if ($castTokens === null) {
+            $castTokens = [];
+
+            // Build list of cast token types that exist in this PHP version
+            $possibleCasts = [
+                'T_STRING_CAST',
+                'T_INT_CAST',
+                'T_BOOL_CAST',
+                'T_BOOLEAN_CAST',
+                'T_DOUBLE_CAST',
+                'T_FLOAT_CAST',
+                'T_ARRAY_CAST',
+                'T_OBJECT_CAST',
+                'T_UNSET_CAST',
+            ];
+
+            foreach ($possibleCasts as $castName) {
+                if (defined($castName)) {
+                    $castTokens[] = constant($castName);
+                }
+            }
+        }
+
+        return in_array($type, $castTokens);
+    }
+
+    /**
+     * Transform a cast token
+     * Input format: "(string)" or "(int)" etc.
+     * Output format: "(SCRAMBLED_TYPE)" where type is looked up in dictionary
+     */
+    private function transformCast($content) {
+        // Extract the type name from the cast
+        // Format is "(typename)" possibly with whitespace
+        if (preg_match('/^\(\s*(\w+)\s*\)$/i', $content, $matches)) {
+            $typeName = $matches[1];
+            $lower = strtolower($typeName);
+
+            // Look up in dictionary
+            if (isset($this->dictionary[$lower])) {
+                $scrambled = $this->dictionary[$lower];
+                // Reconstruct cast with transformed type, preserving whitespace structure
+                return preg_replace('/\(\s*\w+\s*\)/i', "($scrambled)", $content);
+            }
+        }
+
+        // If we can't parse it or it's not in dictionary, return unchanged
+        return $content;
     }
 }
 
