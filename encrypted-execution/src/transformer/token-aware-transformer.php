@@ -341,6 +341,13 @@ class TokenAwareTransformer {
             return $content;
         }
 
+        // Check if this identifier appears after :: (scope resolution operator)
+        // Protects: ClassName::class, self::class, static methods/constants/properties
+        $prev = $this->getPrevMeaningfulToken($tokens, $i);
+        if (is_array($prev) && $prev[0] === T_DOUBLE_COLON) {
+            return $content;
+        }
+
         // Check if this is a property type declaration (PHP 7.4+)
         if ($this->isPropertyType($tokens, $i)) {
             if (in_array($lower, self::TYPE_NAMES)) {
