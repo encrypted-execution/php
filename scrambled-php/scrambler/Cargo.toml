@@ -1,0 +1,16 @@
+[package]
+name = "php-scrambler"
+version = "0.1.0"
+edition = "2021"
+description = "Generates a per-build scrambled PHP dialect by patching the Zend lexer/grammar and emitting a token map."
+
+[[bin]]
+name = "php-scrambler"
+path = "src/main.rs"
+
+[dependencies]
+# intentionally none: deterministic hand-rolled PRNG + hand-written JSON keep
+# the Docker build stage to a few seconds and the output reproducible.
+
+[profile.release]
+opt-level = 2
