@@ -71,7 +71,7 @@ chain. `scripts/dropin-test.sh all demo1`:
 
 The same scrambler + transformer, repackaged over `php:8.3-apache` with
 mysqli/pdo_mysql, run a complete WordPress 6.7 under the private dialect. From
-`../wordpress/scrambled/`, `./test.sh` builds the image, boots it with
+the `encrypted-execution/wordpress` repo (`scrambled/`), `./test.sh` builds the image, boots it with
 mariadb, installs WordPress over HTTP, and checks the site — **8/8 pass** with
 `SCRAMBLE_FACTORS=all` across independent seeds (`wp-all1`, `wp-all2-xyz`):
 

@@ -43,6 +43,6 @@ impossible" conclusion was a methodology artifact, not a language limit.
 Beyond the toys, the exact same scrambler + transformer run a **full scrambled
 WordPress 6.7** (keywords + operators + symbols + close tag, mysqli/Apache
 mod_php) — install, front page, admin, and REST API all serve correctly under
-the private dialect. See `../wordpress/scrambled/` for that drop-in image and
+the private dialect. See the [`scrambled/`](https://github.com/encrypted-execution/wordpress/tree/main/scrambled) dir of the `encrypted-execution/wordpress` repo for that drop-in image and
 its `test.sh`. The real codebase is what surfaced the literal-form edge cases
 listed above.
