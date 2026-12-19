@@ -1,5 +1,18 @@
 # Symbol Scrambling Analysis - Why It's Not Feasible
 
+> **CORRECTION (2026-12-19).** This conclusion is wrong. It describes the
+> failure of *one* approach — permuting the `TOKENS` character class — not a
+> limit of PHP. Symbol scrambling, **including curly braces and string
+> interpolation**, works when done by *per-rule lexeme replacement* (the same
+> mechanism keyword scrambling always used), with self-delimiting, prefix-free
+> lexemes and the interpolation/var-offset sub-lexer states left intact.
+> Validated with byte-identical output in
+> `encrypted-execution/scrambled-php/` (see its `docs/symbol-scrambling.md` and
+> `RESULTS.md`). The only genuine special case is the `<?php` open tag, which is
+> recognised by a hard-coded C check in the inline-HTML fast path and needs a C
+> patch rather than a grammar edit. Keep the text below as a record of the
+> dead-end approach.
+
 This document explains why symbol scrambling at the lexer level is incompatible with PHP.
 
 ## Executive Summary
