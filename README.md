@@ -3,6 +3,8 @@
 
 [![Publish 8.5 Apache on Debian Bookworm](https://github.com/encrypted-execution/php/actions/workflows/8.5-apache-publish.yml/badge.svg)](https://github.com/encrypted-execution/php/actions/workflows/8.5-apache-publish.yml)
 
+[![scrambled-php](https://github.com/encrypted-execution/php/actions/workflows/scrambled-php.yml/badge.svg)](https://github.com/encrypted-execution/php/actions/workflows/scrambled-php.yml)
+
 # Encrypted Execution PHP
 
 This is a fork of the Docker PHP demonstrating how [Encrypted Execution](https://encrypted-execution.com) can be applied to PHP, and consumed seamlessly by PHP users or even hosters.

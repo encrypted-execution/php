@@ -1,5 +1,7 @@
 # scrambled-php
 
+[![scrambled-php](https://github.com/encrypted-execution/php/actions/workflows/scrambled-php.yml/badge.svg)](https://github.com/encrypted-execution/php/actions/workflows/scrambled-php.yml)
+
 A drop-in replacement for the official `php` Docker image that compiles a
 **per-build scrambled PHP dialect** into the interpreter. Application code
 mounted at `/var/www/html` is either served as-is (scrambling disabled) or

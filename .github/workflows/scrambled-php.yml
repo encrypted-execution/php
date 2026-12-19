@@ -1,0 +1,33 @@
+name: scrambled-php
+
+# Validates the consolidated drop-in scrambler (scrambled-php/): builds the
+# per-build scrambled PHP dialect and proves each toy program's output is
+# byte-identical to vanilla PHP, plus the negative control (original source is
+# rejected by the scrambled interpreter). Runs with all factors enabled.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'scrambled-php/**'
+      - '.github/workflows/scrambled-php.yml'
+  pull_request:
+    paths:
+      - 'scrambled-php/**'
+      - '.github/workflows/scrambled-php.yml'
+  workflow_dispatch:
+
+jobs:
+  validate:
+    name: Toy validation (all factors)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build dialect + verify byte-identical toy output
+        working-directory: scrambled-php
+        run: ./scripts/validate.sh all ci-${{ github.run_id }}
