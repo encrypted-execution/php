@@ -72,14 +72,14 @@ done
 PAYLOAD='<?php echo "INJ" . "ECTED";'
 inj_vanilla="$(printf '%s' "$PAYLOAD" | docker run -i --rm "$IMG_VANILLA" sh -c 'cat > /tmp/evil.php; php /tmp/evil.php' 2>&1)"
 inj_scrambled="$(printf '%s' "$PAYLOAD" | docker run -i --rm "$IMG_SCRAMBLED" sh -c 'cat > /tmp/evil.php; php /tmp/evil.php' 2>&1)"
-if printf '%s' "$inj_vanilla" | grep -q INJECTED; then
+if grep -q INJECTED <<<"$inj_vanilla"; then
   echo "PASS  control: injected payload executes under vanilla php"; PASS=$((PASS+1))
 else
   echo "FAIL  control: payload did not execute under vanilla php: $inj_vanilla"; FAIL=$((FAIL+1))
 fi
-if printf '%s' "$inj_scrambled" | grep -q INJECTED; then
+if grep -q INJECTED <<<"$inj_scrambled"; then
   echo "FAIL  INJECTION EXECUTED under scrambled php"; FAIL=$((FAIL+1))
-elif ! printf '%s' "$inj_scrambled" | grep -q "Parse error"; then
+elif ! grep -q "Parse error" <<<"$inj_scrambled"; then
   # absence of the marker alone could just mean php didn't run at all
   echo "FAIL  no parse error from scrambled php (did it run?): $inj_scrambled"; FAIL=$((FAIL+1))
 else

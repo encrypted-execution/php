@@ -67,7 +67,7 @@ echo "Checking PHP version..."
 PHP_VERSION=$(docker exec $CONTAINER_ID php --version | head -n1)
 echo "PHP Version: ${PHP_VERSION}"
 
-if echo "$PHP_VERSION" | grep -q "PHP 8.5"; then
+if grep -q "PHP 8.5" <<<"$PHP_VERSION"; then
     echo -e "${GREEN}✓${NC} PHP 8.5 detected"
 else
     echo -e "${RED}✗${NC} Unexpected PHP version"
@@ -79,7 +79,7 @@ fi
 # Injection control: without scrambling, a dropped-in vanilla file DOES execute.
 # Proves the Test 2 injection check is able to fail.
 INJ_BODY=$(inject_and_fetch $CONTAINER_ID)
-if echo "$INJ_BODY" | grep -q "$INJ_MARKER"; then
+if grep -q "$INJ_MARKER" <<<"$INJ_BODY"; then
     echo -e "${GREEN}✓${NC} Control: injected vanilla PHP executes without scrambling"
 else
     echo -e "${RED}✗${NC} Control: injected payload did not execute unscrambled (injection test not meaningful): $INJ_BODY"
@@ -169,7 +169,7 @@ fi
 echo "Verifying PHP keyword scrambling..."
 SCRAMBLE_TEST=$(docker exec $CONTAINER_ID php -r 'echo "test";' 2>&1 || true)
 
-if echo "$SCRAMBLE_TEST" | grep -q "Parse error"; then
+if grep -q "Parse error" <<<"$SCRAMBLE_TEST"; then
     echo -e "${GREEN}✓${NC} Scrambling verified: Regular PHP syntax rejected"
 else
     echo "Output: $SCRAMBLE_TEST"
@@ -179,11 +179,11 @@ fi
 # Injection attack: a vanilla PHP file dropped into the docroot after startup
 # (e.g. via an upload vuln) must NOT execute under scrambled PHP.
 INJ_BODY=$(inject_and_fetch $CONTAINER_ID)
-if echo "$INJ_BODY" | grep -q "$INJ_MARKER"; then
+if grep -q "$INJ_MARKER" <<<"$INJ_BODY"; then
     fail_test2 "INJECTION EXECUTED under scrambled PHP"
 fi
 # Marker absence alone could mean the request never reached PHP; require the rejection itself
-if ! echo "$INJ_BODY" | grep -q "Parse error"; then
+if ! grep -q "Parse error" <<<"$INJ_BODY"; then
     fail_test2 "Injected file was not rejected by the scrambled parser (no Parse error): $INJ_BODY"
 fi
 echo -e "${GREEN}✓${NC} Injected vanilla PHP rejected under scrambled PHP"

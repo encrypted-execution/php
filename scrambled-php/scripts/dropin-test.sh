@@ -85,17 +85,17 @@ if [ "$out_off" = "$out_on" ] && [ -n "$out_on" ]; then
 else
     echo "FAIL  responses differ"; rc=1
 fi
-if printf '%s' "$out_on" | grep -qiE 'Parse error|Fatal error'; then
+if grep -qiE 'Parse error|Fatal error' <<<"$out_on"; then
     echo "FAIL  scrambled app response contains a PHP error"; rc=1
 fi
-if printf '%s' "$inj_off" | grep -q "$MARKER"; then
+if grep -q "$MARKER" <<<"$inj_off"; then
     echo "PASS  control: injected vanilla PHP executes when scrambling is OFF (test can detect injection)"
 else
     echo "FAIL  control: injected payload did not execute even unscrambled — injection test is not meaningful"; rc=1
 fi
-if printf '%s' "$inj_on" | grep -q "$MARKER"; then
+if grep -q "$MARKER" <<<"$inj_on"; then
     echo "FAIL  INJECTION EXECUTED under scrambled PHP"; rc=1
-elif ! printf '%s' "$inj_on" | grep -q "Parse error"; then
+elif ! grep -q "Parse error" <<<"$inj_on"; then
     # marker absence alone could mean the request never reached PHP
     echo "FAIL  injected file not rejected by scrambled parser (no Parse error)"; rc=1
 else
