@@ -8,6 +8,8 @@ set -e
 ENCRYPTED_EXECUTION_PATH=${ENCRYPTED_EXECUTION_PATH:-/usr/local/encrypted-execution}
 SCRAMBLE_ON_START=${SCRAMBLE_ON_START:-false}
 DICT_FILE="/var/lib/encrypted-execution/token-map.json"
+VANILLA_PHP="$ENCRYPTED_EXECUTION_PATH/vanilla/php"
+VANILLA_TRANSFORMER="$ENCRYPTED_EXECUTION_PATH/vanilla/token-aware-transformer.php"
 
 echo "========================================"
 echo "  Encrypted Execution PHP Container"
@@ -88,11 +90,15 @@ if [ "$SCRAMBLE_ON_START" = "true" ]; then
                 cp "$php_file" "$php_file.vanilla"
 
                 # Transform using the token-aware dictionary transformer
-                if /usr/local/bin/token-aware-transformer.php "$php_file.vanilla" "$php_file" "$DICT_FILE" >/dev/null 2>&1; then
+                # Must run under the vanilla php snapshot: the installed php is now scrambled
+                # and cannot parse the (vanilla) transformer source.
+                if transform_err=$("$VANILLA_PHP" -n "$VANILLA_TRANSFORMER" "$php_file.vanilla" "$php_file" "$DICT_FILE" 2>&1 >/dev/null); then
                     success_count=$((success_count + 1))
+                    # Don't leave a parseable-by-attacker vanilla copy in the docroot
+                    rm -f "$php_file.vanilla"
                 else
-                    echo "  Warning: Failed to transform $php_file"
-                    # Restore original on failure
+                    echo "  ERROR: Failed to transform $php_file"
+                    echo "$transform_err" | sed 's/^/    /'
                     mv "$php_file.vanilla" "$php_file"
                 fi
             fi
@@ -100,6 +106,12 @@ if [ "$SCRAMBLE_ON_START" = "true" ]; then
 
         if [ $file_count -gt 0 ]; then
             echo "✓ Transformed $success_count/$file_count PHP files in /var/www/html"
+            if [ $success_count -ne $file_count ]; then
+                # Fail closed: serving untransformed files under a scrambled php is broken
+                # at best and silently unprotected at worst.
+                echo "ERROR: $((file_count - success_count)) PHP file(s) failed to transform; refusing to start"
+                exit 1
+            fi
         else
             echo "Note: No PHP files found in /var/www/html"
         fi
