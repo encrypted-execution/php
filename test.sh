@@ -104,10 +104,38 @@ sleep 5
 
 # Test HTTP request with scrambled PHP
 echo "Testing demo app with scrambled PHP..."
-HTTP_CODE=$(curl -s -o /dev/null -w "%{http_code}" http://localhost:8080)
+fail_test2() {
+    echo -e "${RED}✗${NC} $1"
+    docker logs $CONTAINER_ID 2>&1 | tail -60
+    docker stop $CONTAINER_ID >/dev/null
+    docker rm $CONTAINER_ID >/dev/null
+    exit 1
+}
+
+BODY_FILE=$(mktemp)
+HTTP_CODE=$(curl -s -o "$BODY_FILE" -w "%{http_code}" http://localhost:8080)
+
+# HTTP 200 alone proves nothing: PHP parse errors are rendered with status 200.
+if grep -qiE "Parse error|Fatal error" "$BODY_FILE"; then
+    grep -iE "Parse error|Fatal error" "$BODY_FILE" | head -3
+    fail_test2 "Demo app returned a PHP error under scrambled PHP"
+fi
+# The PHP version is printed by PHP code, so seeing it means the scrambled app executed
+if ! grep -q "8\.5\." "$BODY_FILE"; then
+    fail_test2 "Demo app output is missing PHP-generated content (phpversion())"
+fi
+rm -f "$BODY_FILE"
+
+# The app source must actually have been transformed (not silently left vanilla)
+if docker logs $CONTAINER_ID 2>&1 | grep -qiE "Failed to transform"; then
+    fail_test2 "Entrypoint reported transform failures"
+fi
+if docker exec $CONTAINER_ID cat /var/www/html/index.php | cmp -s - examples/simple-php-app/index.php; then
+    fail_test2 "/var/www/html/index.php is identical to the vanilla source (not scrambled)"
+fi
 
 if [ "$HTTP_CODE" -eq 200 ]; then
-    echo -e "${GREEN}✓${NC} Demo app works with scrambled PHP (HTTP 200)"
+    echo -e "${GREEN}✓${NC} Demo app source scrambled and executes correctly under scrambled PHP (HTTP 200)"
 else
     echo -e "${RED}✗${NC} Demo app failed with scrambled PHP (HTTP $HTTP_CODE)"
     docker logs $CONTAINER_ID
@@ -123,8 +151,8 @@ SCRAMBLE_TEST=$(docker exec $CONTAINER_ID php -r 'echo "test";' 2>&1 || true)
 if echo "$SCRAMBLE_TEST" | grep -q "Parse error"; then
     echo -e "${GREEN}✓${NC} Scrambling verified: Regular PHP syntax rejected"
 else
-    echo -e "${RED}✗${NC} Warning: Scrambling may not be working correctly"
     echo "Output: $SCRAMBLE_TEST"
+    fail_test2 "Scrambled php accepted vanilla PHP syntax"
 fi
 
 # Test that PEAR works
@@ -132,7 +160,8 @@ echo "Testing PEAR functionality..."
 if docker exec $CONTAINER_ID pear version >/dev/null 2>&1; then
     echo -e "${GREEN}✓${NC} PEAR is functional"
 else
-    echo -e "${RED}✗${NC} PEAR test failed"
+    # Known issue: transformer edge case in pearcmd.php; not yet fatal
+    echo -e "${RED}✗${NC} PEAR test failed (known issue, non-fatal)"
 fi
 
 # Cleanup test 2

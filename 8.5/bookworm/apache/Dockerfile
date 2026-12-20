@@ -211,6 +211,15 @@ RUN chmod +x /usr/local/bin/php-scrambler
 COPY encrypted-execution/src/transformer/token-aware-transformer.php /usr/local/bin/
 RUN chmod +x /usr/local/bin/token-aware-transformer.php
 
+# Snapshot the VANILLA php binary + transformer. After scrambling, /usr/local/bin/php
+# can no longer parse vanilla PHP source, so the transformer (itself vanilla PHP) must
+# run under this snapshot. Kept outside /usr/local/bin and /usr/local/lib/php so the
+# PEAR transform pass never rewrites it.
+RUN mkdir -p $ENCRYPTED_EXECUTION_PATH/vanilla && \
+    cp /usr/local/bin/php $ENCRYPTED_EXECUTION_PATH/vanilla/php && \
+    cp /usr/local/bin/token-aware-transformer.php $ENCRYPTED_EXECUTION_PATH/vanilla/token-aware-transformer.php && \
+    $ENCRYPTED_EXECUTION_PATH/vanilla/php -n -r 'echo "vanilla php snapshot ok\n";'
+
 # Copy scripts
 COPY encrypted-execution/tools/scrambler/run-scrambler.sh $ENCRYPTED_EXECUTION_PATH/
 COPY encrypted-execution/tools/scrambler/scramble-tokens.sh $ENCRYPTED_EXECUTION_PATH/
