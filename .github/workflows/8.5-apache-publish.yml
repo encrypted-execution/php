@@ -27,8 +27,9 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build and Push Image
-        run: ./publish-image.sh -g
+      # Build locally, test, and only then push: a failing test must never ship :latest.
+      - name: Build Image
+        run: ./publish-image.sh
         shell: bash
         working-directory: ./8.5/bookworm/apache/
         env:
@@ -40,3 +41,9 @@ jobs:
         working-directory: .
         env:
           headsha: ${{ github.sha }}
+      - name: Push Image
+        run: |
+          image=ghcr.io/encrypted-execution/encrypted-php8.5-apache-debian
+          docker push $image:${{ github.sha }}
+          docker push $image:latest
+        shell: bash
