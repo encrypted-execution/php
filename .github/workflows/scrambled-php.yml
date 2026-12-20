@@ -18,8 +18,12 @@ on:
 
 jobs:
   validate:
-    name: Toy validation (all factors)
-    runs-on: ubuntu-latest
+    name: Toy validation (all factors, ${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     steps:
       - name: Checkout
