@@ -51,7 +51,8 @@ RUN set -eux; \
 # ---------------------------------------------------------------------------
 FROM vanilla AS scrambled
 
-ARG SCRAMBLE_FACTORS=keywords
+# Secure default: every factor (keywords, operators, symbols, close tag).
+ARG SCRAMBLE_FACTORS=all
 ARG SCRAMBLE_SEED=
 
 COPY --from=rustc /php-scrambler /usr/local/bin/php-scrambler
@@ -86,14 +87,19 @@ RUN set -eux; \
 
 # ---------------------------------------------------------------------------
 # Runnable drop-in image. App is mounted at /var/www/html; the entrypoint
-# either serves it directly (scrambling off) or deep-copies, scrambles in
-# place, and serves the copy (scrambling on). See scripts/docker-entrypoint.sh.
+# deep-copies, scrambles in place, and serves the copy (scrambling ON, the
+# default), or serves it directly with vanilla PHP when SCRAMBLE_ON_START=false
+# (loud warning). See scripts/docker-entrypoint.sh.
 FROM scrambled AS dropin
+LABEL org.opencontainers.image.source="https://github.com/encrypted-execution/php" \
+      org.opencontainers.image.description="Drop-in PHP with a per-build scrambled dialect: injected vanilla PHP does not parse" \
+      org.opencontainers.image.licenses="PHP-3.01 AND Apache-2.0"
 COPY scripts/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh; \
     mkdir -p /var/www/html
 WORKDIR /var/www/html
 EXPOSE 80
-ENV SCRAMBLE_ON_START=false
+# Secure default: scrambling ON. Set SCRAMBLE_ON_START=false only to debug.
+ENV SCRAMBLE_ON_START=true
 ENTRYPOINT ["/usr/local/bin/docker-entrypoint.sh"]
 CMD ["serve"]

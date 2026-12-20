@@ -4,6 +4,10 @@ name: scrambled-php
 # per-build scrambled PHP dialect and proves each toy program's output is
 # byte-identical to vanilla PHP, plus the negative control (original source is
 # rejected by the scrambled interpreter). Runs with all factors enabled.
+#
+# This is also the PR-time gate for the published image: scrambled-php-publish.yml
+# (push-to-main only) runs these exact two scripts on the exact `dropin` target
+# before pushing ghcr.io/encrypted-execution/scrambled-php.
 on:
   push:
     branches: [main]
@@ -34,6 +38,6 @@ jobs:
         working-directory: scrambled-php
         run: ./scripts/validate.sh all ci-${{ github.run_id }}
 
-      - name: Drop-in HTTP test (success + injection rejected, all factors)
+      - name: Drop-in HTTP test (success + injection rejected + default ON, all factors)
         working-directory: scrambled-php
         run: ./scripts/dropin-test.sh all ci-${{ github.run_id }}
