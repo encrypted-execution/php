@@ -1,14 +1,10 @@
 name: PR Validation
 on:
+  # No path filter: this is a REQUIRED check on main, and a path-filtered
+  # required check never reports on unrelated PRs, blocking them forever.
   pull_request:
     branches:
       - main
-    paths:
-      - 'encrypted-execution/**'
-      - '8.5/**'
-      - '.github/workflows/**'
-      - 'test.sh'
-      - 'examples/**'
 
 jobs:
   validate:
