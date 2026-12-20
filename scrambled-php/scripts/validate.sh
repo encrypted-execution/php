@@ -55,11 +55,36 @@ for f in toy/*.php; do
   # Negative control: the ORIGINAL source must fail to lint under the scrambled
   # interpreter (otherwise the dialect isn't actually enforced / injectable).
   if docker run --rm -v "$PWD/toy:/toy:ro" "$IMG_SCRAMBLED" php -l "/toy/$name" >/dev/null 2>&1; then
-    echo "      note: original $name still lints under scrambled php (weak enforcement for this factor set)"
+    if [ "$FACTORS" = "all" ]; then
+      echo "FAIL  original $name still lints under scrambled php (dialect not enforced)"
+      FAIL=$((FAIL+1))
+    else
+      echo "      note: original $name still lints under scrambled php (weak enforcement for factors=$FACTORS)"
+    fi
   else
     echo "      ok:   original $name rejected by scrambled php (dialect enforced)"
   fi
 done
+
+# Injection test: a vanilla payload must EXECUTE under vanilla php (control,
+# proves the test can fail) and must NOT execute under scrambled php.
+# The payload never contains the literal marker, so only execution prints it.
+PAYLOAD='<?php echo "INJ" . "ECTED";'
+inj_vanilla="$(printf '%s' "$PAYLOAD" | docker run -i --rm "$IMG_VANILLA" sh -c 'cat > /tmp/evil.php; php /tmp/evil.php' 2>&1)"
+inj_scrambled="$(printf '%s' "$PAYLOAD" | docker run -i --rm "$IMG_SCRAMBLED" sh -c 'cat > /tmp/evil.php; php /tmp/evil.php' 2>&1)"
+if grep -q INJECTED <<<"$inj_vanilla"; then
+  echo "PASS  control: injected payload executes under vanilla php"; PASS=$((PASS+1))
+else
+  echo "FAIL  control: payload did not execute under vanilla php: $inj_vanilla"; FAIL=$((FAIL+1))
+fi
+if grep -q INJECTED <<<"$inj_scrambled"; then
+  echo "FAIL  INJECTION EXECUTED under scrambled php"; FAIL=$((FAIL+1))
+elif ! grep -q "Parse error" <<<"$inj_scrambled"; then
+  # absence of the marker alone could just mean php didn't run at all
+  echo "FAIL  no parse error from scrambled php (did it run?): $inj_scrambled"; FAIL=$((FAIL+1))
+else
+  echo "PASS  injected payload rejected under scrambled php: $(printf '%s' "$inj_scrambled" | grep -m1 'Parse error')"; PASS=$((PASS+1))
+fi
 
 echo
 echo "RESULT: $PASS passed, $FAIL failed"

@@ -31,3 +31,7 @@ jobs:
       - name: Build dialect + verify byte-identical toy output
         working-directory: scrambled-php
         run: ./scripts/validate.sh all ci-${{ github.run_id }}
+
+      - name: Drop-in HTTP test (success + injection rejected, all factors)
+        working-directory: scrambled-php
+        run: ./scripts/dropin-test.sh all ci-${{ github.run_id }}
