@@ -28,6 +28,15 @@ fi
 IMAGE="ghcr.io/encrypted-execution/encrypted-php8.5-apache-debian:${IMAGE_TAG}"
 
 echo "Using image: ${IMAGE}"
+
+# Injection payload: never contains the literal marker, so the marker only
+# appears in a response if PHP actually EXECUTED the injected code.
+INJ_PAYLOAD='<?php echo "INJ" . "ECTED";'
+INJ_MARKER='INJECTED'
+inject_and_fetch() {  # $1=container  -> prints HTTP body of the injected file
+    printf '%s\n' "$INJ_PAYLOAD" | docker exec -i "$1" sh -c 'cat > /var/www/html/evil.php'
+    curl -s http://localhost:8080/evil.php
+}
 echo
 
 # Test 1: Run example app without scrambling
@@ -62,6 +71,18 @@ if echo "$PHP_VERSION" | grep -q "PHP 8.5"; then
     echo -e "${GREEN}✓${NC} PHP 8.5 detected"
 else
     echo -e "${RED}✗${NC} Unexpected PHP version"
+    docker stop $CONTAINER_ID >/dev/null
+    docker rm $CONTAINER_ID >/dev/null
+    exit 1
+fi
+
+# Injection control: without scrambling, a dropped-in vanilla file DOES execute.
+# Proves the Test 2 injection check is able to fail.
+INJ_BODY=$(inject_and_fetch $CONTAINER_ID)
+if echo "$INJ_BODY" | grep -q "$INJ_MARKER"; then
+    echo -e "${GREEN}✓${NC} Control: injected vanilla PHP executes without scrambling"
+else
+    echo -e "${RED}✗${NC} Control: injected payload did not execute unscrambled (injection test not meaningful): $INJ_BODY"
     docker stop $CONTAINER_ID >/dev/null
     docker rm $CONTAINER_ID >/dev/null
     exit 1
@@ -153,6 +174,22 @@ if echo "$SCRAMBLE_TEST" | grep -q "Parse error"; then
 else
     echo "Output: $SCRAMBLE_TEST"
     fail_test2 "Scrambled php accepted vanilla PHP syntax"
+fi
+
+# Injection attack: a vanilla PHP file dropped into the docroot after startup
+# (e.g. via an upload vuln) must NOT execute under scrambled PHP.
+INJ_BODY=$(inject_and_fetch $CONTAINER_ID)
+if echo "$INJ_BODY" | grep -q "$INJ_MARKER"; then
+    fail_test2 "INJECTION EXECUTED under scrambled PHP"
+fi
+# Marker absence alone could mean the request never reached PHP; require the rejection itself
+if ! echo "$INJ_BODY" | grep -q "Parse error"; then
+    fail_test2 "Injected file was not rejected by the scrambled parser (no Parse error): $INJ_BODY"
+fi
+echo -e "${GREEN}✓${NC} Injected vanilla PHP rejected under scrambled PHP"
+# ...while the legit app keeps working next to it
+if curl -s http://localhost:8080/ | grep -qiE "Parse error|Fatal error"; then
+    fail_test2 "Demo app broke after injection attempt"
 fi
 
 # Test that PEAR works
