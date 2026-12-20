@@ -11,39 +11,75 @@ on:
       - '8.5/bookworm/apache/**'
       - 'encrypted-execution/**'
       - 'examples/**'
+      - 'test.sh'
       - '.github/workflows/8.5-apache-publish.yml'
+
+env:
+  IMAGE: ghcr.io/encrypted-execution/encrypted-php8.5-apache-debian
+
 jobs:
+    # Build and test NATIVELY on each architecture (no emulation: PHP is
+    # compiled at build time and recompiled on scramble). Each arch pushes only
+    # an arch-suffixed tag; :latest moves in the manifest job, and only if
+    # every architecture passed the full test suite.
     build:
       if: ${{ github.event_name == 'push' || github.event.workflow_run.conclusion == 'success' }}
-      runs-on: ubuntu-latest
+      strategy:
+        fail-fast: true
+        matrix:
+          include:
+            - arch: amd64
+              runner: ubuntu-latest
+            - arch: arm64
+              runner: ubuntu-24.04-arm
+      runs-on: ${{ matrix.runner }}
       permissions:
         contents: read
         packages: write
       steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      # Build locally, test, and only then push: a failing test must never ship :latest.
       - name: Build Image
         run: ./publish-image.sh
         shell: bash
         working-directory: ./8.5/bookworm/apache/
         env:
           headsha: ${{ github.sha }}
-      - name: Run Test Suite
-        timeout-minutes: 20
+      - name: Run Test Suite (success + injection control + injection rejected)
+        timeout-minutes: 30
         run: ./test.sh ${{ github.sha }}
         shell: bash
         working-directory: .
         env:
           headsha: ${{ github.sha }}
-      - name: Push Image
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Push arch-specific tag
         run: |
-          image=ghcr.io/encrypted-execution/encrypted-php8.5-apache-debian
-          docker push $image:${{ github.sha }}
-          docker push $image:latest
+          docker tag $IMAGE:${{ github.sha }} $IMAGE:${{ github.sha }}-${{ matrix.arch }}
+          docker push $IMAGE:${{ github.sha }}-${{ matrix.arch }}
+        shell: bash
+
+    manifest:
+      needs: build
+      runs-on: ubuntu-latest
+      permissions:
+        contents: read
+        packages: write
+      steps:
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish multi-arch :sha and :latest
+        run: |
+          docker buildx imagetools create \
+            -t $IMAGE:${{ github.sha }} -t $IMAGE:latest \
+            $IMAGE:${{ github.sha }}-amd64 $IMAGE:${{ github.sha }}-arm64
+          docker buildx imagetools inspect $IMAGE:latest
         shell: bash

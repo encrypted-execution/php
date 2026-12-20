@@ -10,16 +10,18 @@ on:
     paths:
       - 'scrambled-php/**'
       - '.github/workflows/scrambled-php.yml'
+  # No path filter on PRs: this is a REQUIRED check on main (see pr-validation.yml)
   pull_request:
-    paths:
-      - 'scrambled-php/**'
-      - '.github/workflows/scrambled-php.yml'
   workflow_dispatch:
 
 jobs:
   validate:
-    name: Toy validation (all factors)
-    runs-on: ubuntu-latest
+    name: Toy validation (all factors, ${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     steps:
       - name: Checkout
