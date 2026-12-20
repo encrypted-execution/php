@@ -58,44 +58,50 @@ func checkTokens(lexFile string) {
 	file, err := ioutil.ReadFile(lexFile)
 	Check(err)
 
-	// PHP 8.5 compatible: Only modify specific re2c definition lines
-	// We need to do reverse mapping in lex file: if '(' -> ')' in source,
-	// then ')' -> '(' in lex file so it interprets correctly
-
-	// Original TOKENS pattern from PHP source
+	// The lexer's TOKENS character class must NOT be widened. Every scrambled
+	// symbol (see symbolChars) is already in the stock class, and
+	// patch-lexer-symbols.sh adds explicit rules for the scrambled spellings.
+	//
+	// Widening it to brackets ("[]{}()") is actively harmful: the
+	// <ST_IN_SCRIPTING>{TOKENS} rule precedes the dedicated "{" / "}" rules, and
+	// re2c breaks equal-length ties by rule order. "}" then returns a plain token
+	// without yy_pop_state(), so every "{$var}" / "${var}" string interpolation
+	// stays stuck in scripting mode and fails to parse (e.g. PEAR's pearcmd.php).
+	//
+	// So we only verify the stock pattern, and repair a previously widened one.
 	const originalTokensPattern = "TOKENS [;:,.|^&+-/*=%!~$<>?@]"
-	// Expanded pattern with our additional symbols (- at end to avoid range issues)
-	const expandedTokensPattern = "TOKENS [;:,.|^&+/*=%!~$<>?@\\[\\]{}()-]"
-	const varOffsetPrefix = "<ST_VAR_OFFSET>{TOKENS}|"
+	const legacyExpandedTokensPattern = "TOKENS [;:,.|^&+/*=%!~$<>?@\\[\\]{}()-]"
 
 	lines := strings.Split(string(file), "\n")
-	tokensReplaced := false
-	varOffsetReplaced := false
+	found := false
+	changed := false
 
 	for i, line := range lines {
 		trimmed := strings.TrimSpace(line)
-
-		// Match either original or expanded TOKENS pattern
-		if (trimmed == originalTokensPattern || trimmed == expandedTokensPattern) && !tokensReplaced {
-			// Simply expand to include all our symbols without reverse mapping
-			// The scanLines() function will handle the actual symbol transformation
-			lines[i] = expandedTokensPattern
-			tokensReplaced = true
-			fmt.Printf("Replaced TOKENS definition at line %d\n", i+1)
-		} else if strings.Contains(trimmed, varOffsetPrefix) && strings.Contains(trimmed, "[[") && !varOffsetReplaced {
-			// Handle the ST_VAR_OFFSET line - just note it, scanLines will transform it
-			varOffsetReplaced = true
-			fmt.Printf("Found ST_VAR_OFFSET TOKENS usage at line %d (will be transformed by scanLines)\n", i+1)
+		if trimmed == originalTokensPattern {
+			found = true
+		} else if trimmed == legacyExpandedTokensPattern {
+			lines[i] = originalTokensPattern
+			found = true
+			changed = true
+			fmt.Printf("Restored stock TOKENS definition at line %d\n", i+1)
 		}
 	}
 
-	// If we didn't find expected patterns, log warning but don't fail
-	if !tokensReplaced {
-		fmt.Println("Warning: TOKENS definition not found - character token scrambling may not work")
+	if !found {
+		fmt.Println("Warning: stock TOKENS definition not found - character token scrambling may not work")
 	}
 
-	output := strings.Join(lines, "\n")
-	err = ioutil.WriteFile(lexFile, []byte(output), 0644)
+	for _, char := range symbolChars {
+		if !strings.Contains(originalTokensPattern, char) {
+			log.Fatalf("scrambled symbol %q is not in the lexer TOKENS class", char)
+		}
+	}
+
+	if !changed {
+		return
+	}
+	err = ioutil.WriteFile(lexFile, []byte(strings.Join(lines, "\n")), 0644)
 	if err != nil {
 		log.Fatalln(err)
 	}

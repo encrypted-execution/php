@@ -37,6 +37,25 @@ inject_and_fetch() {  # $1=container  -> prints HTTP body of the injected file
     printf '%s\n' "$INJ_PAYLOAD" | docker exec -i "$1" sh -c 'cat > /var/www/html/evil.php'
     curl -s http://localhost:8080/evil.php
 }
+
+# PEAR check: `pear version` and `pear list` must exit 0 with their expected output.
+# Prints the failure reason and returns non-zero otherwise.
+check_pear() {  # $1=container
+    local out
+    if ! out=$(docker exec "$1" pear version 2>&1); then
+        echo "pear version exited non-zero:"; echo "$out" | head -5; return 1
+    fi
+    if ! grep -q "PEAR Version:" <<<"$out" || grep -qiE "Parse error|Fatal error" <<<"$out"; then
+        echo "pear version output unexpected:"; echo "$out" | head -5; return 1
+    fi
+    if ! out=$(docker exec "$1" pear list 2>&1); then
+        echo "pear list exited non-zero:"; echo "$out" | head -5; return 1
+    fi
+    if ! grep -q "INSTALLED PACKAGES" <<<"$out" || ! grep -qE "^PEAR +[0-9]" <<<"$out" \
+        || grep -qiE "Parse error|Fatal error" <<<"$out"; then
+        echo "pear list output unexpected:"; echo "$out" | head -5; return 1
+    fi
+}
 echo
 
 # Test 1: Run example app without scrambling
@@ -83,6 +102,16 @@ if grep -q "$INJ_MARKER" <<<"$INJ_BODY"; then
     echo -e "${GREEN}✓${NC} Control: injected vanilla PHP executes without scrambling"
 else
     echo -e "${RED}✗${NC} Control: injected payload did not execute unscrambled (injection test not meaningful): $INJ_BODY"
+    docker stop $CONTAINER_ID >/dev/null
+    docker rm $CONTAINER_ID >/dev/null
+    exit 1
+fi
+
+# PEAR control: works on the unscrambled image
+if PEAR_ERR=$(check_pear $CONTAINER_ID); then
+    echo -e "${GREEN}✓${NC} Control: PEAR works without scrambling (pear version, pear list)"
+else
+    echo -e "${RED}✗${NC} Control: PEAR broken without scrambling: $PEAR_ERR"
     docker stop $CONTAINER_ID >/dev/null
     docker rm $CONTAINER_ID >/dev/null
     exit 1
@@ -192,13 +221,15 @@ if curl -s http://localhost:8080/ | grep -qiE "Parse error|Fatal error"; then
     fail_test2 "Demo app broke after injection attempt"
 fi
 
-# Test that PEAR works
+# PEAR must work under scrambled PHP (its sources are transformed at startup)
 echo "Testing PEAR functionality..."
-if docker exec $CONTAINER_ID pear version >/dev/null 2>&1; then
-    echo -e "${GREEN}✓${NC} PEAR is functional"
+if docker exec $CONTAINER_ID cmp -s /usr/local/lib/php/pearcmd.php /usr/local/lib/php/pearcmd.php.orig; then
+    fail_test2 "pearcmd.php was not transformed (identical to vanilla .orig)"
+fi
+if PEAR_ERR=$(check_pear $CONTAINER_ID); then
+    echo -e "${GREEN}✓${NC} PEAR works under scrambled PHP (pear version, pear list)"
 else
-    # Known issue: transformer edge case in pearcmd.php; not yet fatal
-    echo -e "${RED}✗${NC} PEAR test failed (known issue, non-fatal)"
+    fail_test2 "PEAR broken under scrambled PHP: $PEAR_ERR"
 fi
 
 # Cleanup test 2
