@@ -7,13 +7,14 @@
 # Usage: scripts/validate.sh [factors] [seed]
 #   factors: comma list of keywords,operators,symbols,syntax,all  (default: keywords)
 #   seed:    optional seed for a reproducible dialect
+#   IMG_VANILLA / IMG_SCRAMBLED env vars override the image tags.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
 FACTORS="${1:-keywords}"
 SEED="${2:-}"
-IMG_VANILLA="scrambled-php:vanilla"
-IMG_SCRAMBLED="scrambled-php:scrambled"
+IMG_VANILLA="${IMG_VANILLA:-scrambled-php:vanilla}"
+IMG_SCRAMBLED="${IMG_SCRAMBLED:-scrambled-php:scrambled}"
 
 echo "== build vanilla stage (cached after first run) =="
 docker build -f docker/Dockerfile --target vanilla -t "$IMG_VANILLA" . || exit 1

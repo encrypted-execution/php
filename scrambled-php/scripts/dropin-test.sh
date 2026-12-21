@@ -1,19 +1,29 @@
 #!/usr/bin/env bash
 # End-to-end drop-in test: the same mounted app, served (a) unscrambled and
 # (b) scrambled, must return identical HTTP responses; and the mounted source
-# must never be mutated.
+# must never be mutated. Also checks that scrambling is ON by default (no
+# SCRAMBLE_ON_START given) and that turning it off logs a loud warning.
+#
+# Usage: scripts/dropin-test.sh [factors] [seed]
+#   IMG=<tag>     image tag to build/test (default scrambled-php:dropin)
+#   SKIP_BUILD=1  test an already-built IMG instead of building it
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
 FACTORS="${1:-all}"
 SEED="${2:-demo1}"
-IMG="scrambled-php:dropin"
+IMG="${IMG:-scrambled-php:dropin}"
 APP="$PWD/toy/webapp"
 
 echo "== build dropin image (factors=$FACTORS, seed=$SEED) =="
 build_args=(--build-arg "SCRAMBLE_FACTORS=$FACTORS")
 [ -n "$SEED" ] && build_args+=(--build-arg "SCRAMBLE_SEED=$SEED")
-docker build -f docker/Dockerfile --target dropin "${build_args[@]}" -t "$IMG" . || exit 1
+if [ "${SKIP_BUILD:-}" = "1" ]; then
+    echo "SKIP_BUILD=1: testing existing image $IMG"
+    docker image inspect "$IMG" >/dev/null || exit 1
+else
+    docker build -f docker/Dockerfile --target dropin "${build_args[@]}" -t "$IMG" . || exit 1
+fi
 
 # checksum of the mounted source, to prove it is never modified
 before="$(find "$APP" -type f -exec shasum {} \; | sort)"
@@ -61,18 +71,26 @@ docker run -d --rm --name eephp_inj_off -e SCRAMBLE_ON_START=false \
     -v "$CTRL_APP:/var/www/html:ro" -p 18082:80 "$IMG" >/dev/null
 wait_ready 18082
 inj_off="$(curl -sS http://localhost:18082/evil.php 2>&1)"
+logs_off="$(docker logs eephp_inj_off 2>&1)"
 docker stop eephp_inj_off >/dev/null 2>&1 || true
 rm -rf "$CTRL_APP"
 echo "    response: $(printf '%s' "$inj_off" | head -c 200)"
 
-echo; echo "== injection attack: mode ON, vanilla file dropped into the served (scrambled) docroot =="
-docker run -d --rm --name eephp_inj_on -e SCRAMBLE_ON_START=true \
+echo; echo "== injection attack: DEFAULT mode (no SCRAMBLE_ON_START), vanilla file dropped into the served docroot =="
+docker run -d --rm --name eephp_inj_on \
     -v "$APP:/var/www/html:ro" -p 18083:80 "$IMG" >/dev/null
 wait_ready 18083
 printf '%s\n' "$PAYLOAD" | docker exec -i eephp_inj_on sh -c 'cat > /var/www/scrambled/evil.php'
 inj_on="$(curl -sS http://localhost:18083/evil.php 2>&1)"
 # the legit app must still work right next to the rejected injection
 legit_on="$(curl -fsS http://localhost:18083/index.php 2>&1)"
+logs_default="$(docker logs eephp_inj_on 2>&1)"
+# the served copy must be the transformed dialect, not the mounted original
+if docker exec eephp_inj_on cmp -s /var/www/html/index.php /var/www/scrambled/index.php; then
+    served_transformed=no
+else
+    served_transformed=yes
+fi
 docker stop eephp_inj_on >/dev/null 2>&1 || true
 echo "    response: $(printf '%s' "$inj_on" | head -c 200)"
 
@@ -100,6 +118,16 @@ elif ! grep -q "Parse error" <<<"$inj_on"; then
     echo "FAIL  injected file not rejected by scrambled parser (no Parse error)"; rc=1
 else
     echo "PASS  injected vanilla PHP rejected under scrambled PHP"
+fi
+if grep -q "scrambling ENABLED" <<<"$logs_default" && [ "$served_transformed" = yes ]; then
+    echo "PASS  default (SCRAMBLE_ON_START unset) is scrambling ON; served source is transformed"
+else
+    echo "FAIL  default mode is not scrambled (log ENABLED / transformed=$served_transformed)"; rc=1
+fi
+if grep -q "WARNING: scrambling DISABLED" <<<"$logs_off"; then
+    echo "PASS  SCRAMBLE_ON_START=false logs a loud warning"
+else
+    echo "FAIL  SCRAMBLE_ON_START=false did not log the warning"; rc=1
 fi
 if [ "$legit_on" = "$out_on" ]; then
     echo "PASS  legit scrambled app still serves correctly alongside rejected injection"

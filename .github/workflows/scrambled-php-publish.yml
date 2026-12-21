@@ -1,0 +1,100 @@
+name: Publish scrambled-php drop-in image
+
+# Publishes the scrambled-php drop-in (scrambled-php/docker/Dockerfile, target
+# `dropin`): PHP 8.3 with ALL scrambling factors and scrambling ON by default.
+#
+# Push-to-main only (plus manual dispatch). The same build + tests run on every
+# PR via scrambled-php.yml ("Toy validation (all factors, ...)"), so this path is
+# exercised before merge.
+#
+# NOTE: a published image necessarily ships its dialect (token-map.json is in
+# the image). Each publish uses a fresh random seed, but anyone who pulls the
+# image can read that dialect. Users who need a private dialect build their own
+# (see README "Build your own with a private seed").
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'scrambled-php/**'
+      - '.github/workflows/scrambled-php-publish.yml'
+  workflow_dispatch:
+
+env:
+  IMAGE: ghcr.io/encrypted-execution/scrambled-php
+
+jobs:
+  # Build and test NATIVELY on each architecture (no emulation: PHP is compiled
+  # at build time). Each arch pushes only an arch-suffixed tag, and only after
+  # the full test suite passed on the exact image being pushed; :latest moves
+  # in the manifest job, and only if every architecture passed.
+  build:
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Pick a fresh random dialect seed for this publish
+        id: seed
+        run: echo "seed=$(openssl rand -hex 16)" >> "$GITHUB_OUTPUT"
+        shell: bash
+
+      - name: Build drop-in image + HTTP tests (success, injection control, injection rejected, default ON)
+        working-directory: scrambled-php
+        run: ./scripts/dropin-test.sh all "${{ steps.seed.outputs.seed }}"
+        shell: bash
+        env:
+          IMG: scrambled-php:publish
+
+      - name: Toy validation (byte-identical output, original rejected, injection rejected)
+        working-directory: scrambled-php
+        run: ./scripts/validate.sh all "${{ steps.seed.outputs.seed }}"
+        shell: bash
+        env:
+          IMG_VANILLA: scrambled-php:publish-vanilla
+          IMG_SCRAMBLED: scrambled-php:publish-scrambled
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push arch-specific tag
+        run: |
+          docker tag scrambled-php:publish $IMAGE:${{ github.sha }}-${{ matrix.arch }}
+          docker push $IMAGE:${{ github.sha }}-${{ matrix.arch }}
+        shell: bash
+
+  manifest:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish multi-arch :sha and :latest
+        run: |
+          docker buildx imagetools create \
+            -t $IMAGE:${{ github.sha }} -t $IMAGE:latest \
+            $IMAGE:${{ github.sha }}-amd64 $IMAGE:${{ github.sha }}-arm64
+          docker buildx imagetools inspect $IMAGE:latest
+        shell: bash
