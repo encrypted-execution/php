@@ -38,10 +38,20 @@ boundary.
 
 **Intentionally left literal** (recognised by the Zend scanner/compiler via
 hard-coded C or literal-string checks, so a grammar edit alone cannot move
-them): the open tag `<?php`, type casts `(int)`/`(array)`/… , the `::class`
-magic constant, `->` inside *simple* string interpolation, and the `?>` that
-terminates a `//`/`#` comment. The transformer knows about each of these and
-emits the correct literal form so the scrambled interpreter still accepts them.
+them): the open tag `<?php`, type casts `(int)`/`(array)`/… , and every token
+of a *simple* string interpolation (`"$o->p"`, `"$a[-1]"`, `"$a[key]"`,
+`"$o?->p"`, in strings, heredocs and backticks). A `//`/`#` comment that ends
+at a close tag is rewritten as an equivalent `/* */` comment (line numbers
+preserved). Keywords used as names (`function list()`, `Foo::new()`,
+`Foo::class`, `f(array: 1)`) are emitted literally: the transformer tokenizes
+with `TOKEN_PARSE`, so the vanilla parser decides what is a keyword.
+
+The scrambler also patches the places where the scanner or engine embeds a
+renamed lexeme in *context*: the `enum` vs class-named-`Enum` lookahead, the
+`&...$args` lookahead, `"${name}"`, the `{TOKENS}` class used by the string
+var-offset state, the close tag's line counting, and internal-function default
+values, which the engine compiles from source strings at runtime
+(`htmlspecialchars($s, double_encode: false)`).
 See `docs/symbol-scrambling.md` for why the previous "symbol scrambling is
 impossible" conclusion was a methodology artifact, not a language limit.
 
@@ -52,3 +62,47 @@ mod_php) — install, front page, admin, and REST API all serve correctly under
 the private dialect. See the [`scrambled/`](https://github.com/encrypted-execution/wordpress/tree/main/scrambled) dir of the `encrypted-execution/wordpress` repo for that drop-in image and
 its `test.sh`. The real codebase is what surfaced the literal-form edge cases
 listed above.
+
+## Differential testing (`difftest/`)
+Vanilla PHP is the oracle: a program run under vanilla PHP and the same program
+transformed and run under the scrambled PHP, at the same path, must give
+identical stdout, stderr and exit code; compiled-only, the opcache opcode
+dumps must be identical. Both interpreters ship in the `scrambled` image.
+
+* `cases.sh`: regression corpus `difftest/cases/`, minimized repros of every
+  bug found (`bugNN_*.php`) plus torture tests, each with its expected vanilla
+  output. Every PR (toy-validation job).
+* `zend-diff.sh`: PHP's own language tests (`Zend/tests`, `tests/lang`,
+  `ext/tokenizer/tests`, from the image's own php-src) at runtime and at the
+  opcode level. Every mismatch must be a by-design divergence listed in
+  `zend-known-divergences.txt`. Every PR (toy-validation job).
+* `corpus-diff.sh`: lint + opcode differential over any PHP tree
+  (`-v SRC:/corpus`).
+
+```bash
+docker build -f docker/Dockerfile --target scrambled --build-arg SCRAMBLE_FACTORS=all -t sp .
+docker run --rm -v "$PWD/difftest:/difftest:ro" sp /difftest/cases.sh      # RESULT: 33 passed, 0 failed
+docker run --rm -v "$PWD/difftest:/difftest:ro" -v /tmp/z:/results sp /difftest/zend-diff.sh
+```
+
+The same suites (plus WordPress/plugin and WordPress-PHPUnit differentials)
+run in `encrypted-execution/wordpress` (`scrambled/difftest/`), where they were
+developed; the scrambler, transformer and corpus are shared.
+
+## Limitations (by design)
+The dialect applies to source transformed before it runs. Anything that
+produces or inspects PHP source at runtime sees the difference:
+* `eval()` of vanilla strings is a ParseError (this is the injection
+  defense). The engine's own runtime compilation (internal default values) is
+  translated by the patched interpreter.
+* PHP files written or downloaded at runtime (installed/updated plugins,
+  `var_export` caches, generated templates, stream-wrapper sources) are vanilla
+  until transformed.
+* Code that tokenizes or reads PHP source: `token_get_all()`/`PhpToken`,
+  `highlight_file()`/`php_strip_whitespace()`, regexes over its own source.
+  `__COMPILER_HALT_OFFSET__` is correct for the transformed file, but its value
+  differs.
+* `short_open_tag` and `zend.multibyte` must be the same when transforming and
+  when serving.
+* PHPUnit mock objects and process isolation (generated code) do not work.
+* Memory accounting differs slightly (larger source).

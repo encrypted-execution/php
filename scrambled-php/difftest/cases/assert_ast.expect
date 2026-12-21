@@ -1,0 +1,12 @@
+assert($a = [1, 'x' => fn($y) => $y?->z ?? match ($y) {
+    1 => 2,
+    default => null,
+}] && false)
+assert(new class {
+    public function __construct() {
+    }
+
+} instanceof stdClass)
+
+--- stderr ---
+--- exit 0

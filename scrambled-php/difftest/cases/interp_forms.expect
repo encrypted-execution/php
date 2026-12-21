@@ -1,0 +1,17 @@
+
+Deprecated: Using ${var} in strings is deprecated, use {$var} instead in /w/c/interp_forms.php on line 11
+
+Deprecated: Using ${expr} (variable variables) in strings is deprecated, use {${expr}} instead in /w/c/interp_forms.php on line 11
+
+Deprecated: Using ${var} in strings is deprecated, use {$var} instead in /w/c/interp_forms.php on line 11
+
+Deprecated: Using ${var} in strings is deprecated, use {$var} instead in /w/c/interp_forms.php on line 17
+
+Fatal error: Uncaught ValueError: Unknown format specifier "V" in /w/c/interp_forms.php:6
+Stack trace:
+#0 /w/c/interp_forms.php(6): printf('%-Vs|\n', 'x')
+#1 {main}
+  thrown in /w/c/interp_forms.php on line 6
+
+--- stderr ---
+--- exit 255

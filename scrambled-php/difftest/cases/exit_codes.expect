@@ -1,0 +1,5 @@
+a
+shutdown
+
+--- stderr ---
+--- exit 3

@@ -15,8 +15,43 @@ if (php_sapi_name() !== 'cli') {
     die("This script must be run from the command line.\n");
 }
 
+// Directory mode: transform every .php file under a tree, in place. One PHP
+// process for the whole tree (WordPress is ~2000 files). An optional
+// comma-separated extension list overrides the default "php" (e.g. "php,inc").
+//   transform.php --dir <root> <dictionary-json> [<extensions>]
+if ($argc >= 4 && $argv[1] === '--dir') {
+    $root = $argv[2];
+    $dictFile = $argv[3];
+    $exts = array_map('strtolower', explode(',', $argv[4] ?? 'php'));
+    $transformer = new TokenAwareTransformer($dictFile);
+    $ok = 0; $fail = 0; $failed = [];
+    $it = new RecursiveIteratorIterator(
+        new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS));
+    foreach ($it as $fileInfo) {
+        if (!$fileInfo->isFile() || !in_array(strtolower($fileInfo->getExtension()), $exts, true)) {
+            continue;
+        }
+        $path = $fileInfo->getPathname();
+        try {
+            if ($transformer->transformFile($path, $path)) {
+                $ok++;
+            } else {
+                $fail++; $failed[] = $path;
+            }
+        } catch (Throwable $e) {
+            $fail++; $failed[] = $path . ' (' . $e->getMessage() . ')';
+        }
+    }
+    fprintf(STDERR, "Transformed %d PHP file(s), %d failure(s)\n", $ok, $fail);
+    foreach (array_slice($failed, 0, 50) as $f) {
+        fprintf(STDERR, "  FAILED: %s\n", $f);
+    }
+    exit($fail === 0 ? 0 : 1);
+}
+
 if ($argc < 4) {
     fprintf(STDERR, "Usage: %s <input-file> <output-file> <dictionary-json>\n", $argv[0]);
+    fprintf(STDERR, "   or: %s --dir <root-dir> <dictionary-json>\n", $argv[0]);
     exit(1);
 }
 
@@ -45,6 +80,8 @@ try {
  */
 class TokenAwareTransformer {
     private $dictionary = [];
+    // true when the current source was tokenized with TOKEN_PARSE
+    private $parsed = true;
 
     // PHP built-in type names that should NEVER be transformed
     private const TYPE_NAMES = [
@@ -141,7 +178,25 @@ class TokenAwareTransformer {
     }
 
     public function transform($phpCode) {
-        $tokens = @token_get_all($phpCode);
+        // Tokenize with TOKEN_PARSE: the vanilla PARSER then re-tags every
+        // keyword that is used as an identifier (method/const/property names,
+        // named arguments, `Foo::new`, `Foo::class`, `$x->list`, ...) as
+        // T_STRING. That is exactly the distinction the dialect needs: a real
+        // keyword must be emitted as its scrambled lexeme, while an identifier
+        // that merely *spells* a keyword must stay literal (the scrambled
+        // lexer, whose keyword rules were renamed, lexes the literal word as a
+        // plain T_STRING, so the identifier keeps its real name). Without
+        // TOKEN_PARSE the bare lexer reports `function list()` as T_LIST and
+        // the method would be silently renamed to the scrambled lexeme.
+        // Source that does not parse under vanilla PHP falls back to the bare
+        // lexer (its behavior is an error either way).
+        $this->parsed = true;
+        try {
+            $tokens = @token_get_all($phpCode, TOKEN_PARSE);
+        } catch (\Throwable $e) {
+            $this->parsed = false;
+            $tokens = @token_get_all($phpCode);
+        }
         if ($tokens === false) {
             throw new Exception("Failed to tokenize PHP code");
         }
@@ -154,8 +209,12 @@ class TokenAwareTransformer {
 
             // Transform FIRST using current context, THEN update context
             if (is_string($token)) {
-                // Single-character token (operator or punctuation)
-                $output .= $this->transformChar($token);
+                // Single-character token (operator or punctuation). Inside
+                // *simple* string interpolation ("$a[-1]", "$a[0]") the
+                // `[`, `-`, `]` are lexed by the string sub-lexer with their
+                // LITERAL spelling, so they must not be scrambled.
+                $output .= $context->inSimpleInterp()
+                    ? $token : $this->transformChar($token);
             } else {
                 // Array token: [type, content, line]
                 $output .= $this->transformToken($token, $context, $tokens, $i);
@@ -245,25 +304,32 @@ class TokenAwareTransformer {
                     break;
 
                 case '{':
+                    $context->push('brace');
+                    // End of function/method signature
+                    $context->reset();
+                    break;
+
                 case ';':
                     // End of function/method signature
                     $context->reset();
                     break;
 
                 case '"':
-                    // Double-quote string delimiter (interpolating). Complex
-                    // interpolation openers {$ / ${ arrive as ARRAY tokens, so a
-                    // bare `"` here always toggles the string body.
-                    $context->dqDepth = $context->dqDepth > 0 ? 0 : 1;
+                case '`':
+                    // Interpolating string delimiters. Complex interpolation
+                    // openers {$ / ${ arrive as ARRAY tokens, so a bare quote
+                    // either closes the innermost string or opens a new one
+                    // (e.g. a string nested inside "{$a["$k"]}").
+                    if ($context->top() === $token) {
+                        $context->pop();
+                    } else {
+                        $context->push($token);
+                    }
                     break;
 
                 case '}':
-                    // Closes a {$...}/${...} complex-interpolation code block.
-                    // Regular code blocks never raise interpBraceDepth, so this
-                    // only fires for interpolation closers.
-                    if ($context->interpBraceDepth > 0) {
-                        $context->interpBraceDepth--;
-                    }
+                    // Closes a code block or a {$...}/${...} interpolation.
+                    $context->pop();
                     break;
             }
         } else {
@@ -272,13 +338,13 @@ class TokenAwareTransformer {
 
             // String-interpolation state (see TransformContext::inSimpleInterp).
             if ($tokenType === T_START_HEREDOC) {
-                $context->inHeredoc = true;
+                $context->push('<<<');
             } elseif ($tokenType === T_END_HEREDOC) {
-                $context->inHeredoc = false;
+                $context->pop();
             } elseif ($tokenType === T_CURLY_OPEN
                     || $tokenType === T_DOLLAR_OPEN_CURLY_BRACES) {
                 // `{$` / `${` begin a full-scripting code block inside the string.
-                $context->interpBraceDepth++;
+                $context->push('interp');
             }
 
             // After we see a T_VARIABLE in a param list, we're done with the type
@@ -334,10 +400,15 @@ class TokenAwareTransformer {
         // comment ends cleanly and the scrambled close tag lexes next. (Block
         // comments end at their own delimiter, never at a close tag, so they are
         // unaffected and excluded here.)
+        // Rewritten as an equivalent BLOCK comment rather than by appending a
+        // newline, so every following line keeps its line number (__LINE__,
+        // error messages, backtraces). `*` `/` inside the text is broken up so it
+        // cannot end the block comment early.
         if ($type === T_COMMENT && isset($this->dictionary['?>'])
                 && (strncmp($content, '//', 2) === 0 || $content[0] === '#')
                 && !preg_match('/[\r\n]$/', $content)) {
-            return $content . "\n";
+            $body = ltrim(substr($content, $content[0] === '#' ? 1 : 2));
+            return '/* ' . str_replace('*/', '* /', $body) . ' */';
         }
 
         // Inside *simple* string interpolation ("$obj->prop") the `->` is matched
@@ -345,9 +416,12 @@ class TokenAwareTransformer {
         // `->`, NOT the renamed ST_IN_SCRIPTING operator rule. Scrambling it there
         // breaks interpolation (e.g. "$wpdb->options" -> "$wpdb~~options", which
         // stringifies the object and fatals). Complex interpolation ("{$obj->m()}")
-        // runs in full scripting mode (interpBraceDepth > 0), where `->` IS the
+        // runs in full scripting mode (inside the {$...} block), where `->` IS the
         // renamed operator and must be scrambled, so this guard excludes it.
-        if ($type === T_OBJECT_OPERATOR && $context->inSimpleInterp()) {
+        // The same holds for EVERY token of a simple interpolation: `?->`, the
+        // `[` `-` `]` of "$a[-1]", and a bare-word key ("$a[list]" must not
+        // become "$a[<scrambled list>]", which would silently read another key).
+        if ($context->inSimpleInterp()) {
             return $content;
         }
 
@@ -356,12 +430,12 @@ class TokenAwareTransformer {
             return $content;
         }
 
-        // Type cast tokens ("(int)", "(array)", "(unset)", ...). The scrambled
-        // Zend scanner matches casts by LITERAL type word via dedicated cast
-        // rules that the scrambler does not rename, so casts must stay literal in
-        // source even when the type word is also a renamed keyword (array/unset).
-        // Scrambling the inner word yields "(bc2f7l46c)", which the parser reads
-        // as (array-construct) and rejects. Leave casts verbatim.
+        // Type cast tokens: "(int)", "(array)", "(unset)", etc. The scanner
+        // matches casts by their LITERAL type name (dedicated rules), so casts
+        // must stay literal in source even when the type word is also a scrambled
+        // keyword (e.g. `array`, `unset`). Leaving them unchanged is correct;
+        // scrambling the inner word produced "(bc2f7l46c)" which the parser read
+        // as (array-construct) and rejected.
         if ($this->isCastToken($type)) {
             return $content;
         }
@@ -385,7 +459,12 @@ class TokenAwareTransformer {
 
         // T_STRING is the main token type we need to handle
         // It represents identifiers, class names, function names, and user-defined types
+        // With TOKEN_PARSE (see transform()), a T_STRING is by definition an
+        // identifier, never a keyword, so it is always emitted literally.
         if ($type === T_STRING) {
+            if ($this->parsed) {
+                return $content;
+            }
             return $this->transformTString($content, $context, $tokens, $i);
         }
 
@@ -662,14 +741,20 @@ class TransformContext {
     // *simple* interpolation ("$obj->prop", "$arr[i]") is lexed by the string
     // sub-lexer with LITERAL `->` / `[` `]`, so those must not be scrambled.
     // *Complex* interpolation ("{$obj->m()}", "${x}") runs in full scripting mode
-    // where those ARE the renamed rules and must be scrambled. interpBraceDepth
-    // separates the two: >0 means we are inside a {$...}/${...} code block.
-    public $dqDepth = 0;        // inside "..."  (toggled by " tokens)
-    public $inHeredoc = false;  // inside <<<EOT ... EOT
-    public $interpBraceDepth = 0;
+    // where those ARE the renamed rules and must be scrambled.
+    // Tracked as a stack of open nesting constructs: '"' / '`' (interpolating string),
+    // '<<<' (heredoc/nowdoc), 'interp' ({$ / ${ code block inside a string)
+    // and 'brace' (ordinary { } code block). The top tells whether the current
+    // token is in a string body (simple interpolation) or in code.
+    private $stack = [];
+
+    public function push($kind) { $this->stack[] = $kind; }
+    public function pop() { array_pop($this->stack); }
+    public function top() { return $this->stack ? end($this->stack) : null; }
 
     public function inSimpleInterp() {
-        return ($this->dqDepth > 0 || $this->inHeredoc) && $this->interpBraceDepth === 0;
+        $top = $this->top();
+        return $top === '"' || $top === '`' || $top === '<<<';
     }
 
     public function inTypePosition() {

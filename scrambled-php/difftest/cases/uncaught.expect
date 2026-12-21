@@ -1,0 +1,10 @@
+start
+
+Fatal error: Uncaught TypeError: f(): Argument #1 ($x) must be of type int, string given, called in /w/c/uncaught.php on line 4 and defined in /w/c/uncaught.php:3
+Stack trace:
+#0 /w/c/uncaught.php(4): f('not int')
+#1 {main}
+  thrown in /w/c/uncaught.php on line 3
+
+--- stderr ---
+--- exit 255
