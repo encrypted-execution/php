@@ -28,6 +28,12 @@ on:
       - '.github/workflows/php-publish.yml'
   workflow_dispatch:
 
+# One publish run per workflow per commit at a time: a second run for the same
+# commit (re-run, duplicate trigger) waits instead of racing on the same tags.
+concurrency:
+  group: publish-${{ github.workflow }}-${{ github.sha }}
+  cancel-in-progress: false
+
 env:
   IMAGE: ghcr.io/encrypted-execution/php
   LEGACY_IMAGE: ghcr.io/encrypted-execution/scrambled-php

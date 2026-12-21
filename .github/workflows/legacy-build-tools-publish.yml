@@ -7,6 +7,13 @@ on:
     paths:
      - 'legacy/go-pipeline/encrypted-execution/**'
      - '.github/workflows/legacy-build-tools-publish.yml'
+
+# One publish run per workflow per commit at a time: a second run for the same
+# commit (re-run, duplicate trigger) waits instead of racing on the same tags.
+concurrency:
+  group: publish-${{ github.workflow }}-${{ github.sha }}
+  cancel-in-progress: false
+
 jobs:
     build:
       runs-on: ubuntu-latest

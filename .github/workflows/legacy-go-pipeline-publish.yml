@@ -4,17 +4,25 @@ name: "Legacy: publish 8.5 Go-pipeline image (DEPRECATED)"
 # built from legacy/go-pipeline/ (the original Go scrambler, recompiles PHP at
 # container start). Kept publishing under its old name so existing users are
 # not broken; new users: ghcr.io/encrypted-execution/php:8.5-apache.
+#
+# One trigger only (push). It used to also fire on workflow_run after the
+# build-tools publish, which gave two runs for the same commit racing on the
+# same tags; this image does not use the build-tools image (it builds its own
+# Go scrambler), and legacy/go-pipeline/** already covers the tools sources.
 on:
-    workflow_run:
-     workflows: ["Legacy: publish Encrypted Execution build tools (DEPRECATED)"]
-     types:
-      - completed
     push:
       branches:
         - main
       paths:
       - 'legacy/go-pipeline/**'
       - '.github/workflows/legacy-go-pipeline-publish.yml'
+
+
+# One publish run per workflow per commit at a time: a second run for the same
+# commit (re-run, duplicate trigger) waits instead of racing on the same tags.
+concurrency:
+  group: publish-${{ github.workflow }}-${{ github.sha }}
+  cancel-in-progress: false
 
 env:
   IMAGE: ghcr.io/encrypted-execution/encrypted-php8.5-apache-debian
@@ -25,7 +33,6 @@ jobs:
     # an arch-suffixed tag; :latest moves in the manifest job, and only if
     # every architecture passed the full test suite.
     build:
-      if: ${{ github.event_name == 'push' || github.event.workflow_run.conclusion == 'success' }}
       strategy:
         fail-fast: true
         matrix:
