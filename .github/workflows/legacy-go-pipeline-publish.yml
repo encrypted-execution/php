@@ -62,7 +62,15 @@ jobs:
       - name: Push arch-specific tag
         run: |
           docker tag $IMAGE:${{ github.sha }} $IMAGE:${{ github.sha }}-${{ matrix.arch }}
-          docker push $IMAGE:${{ github.sha }}-${{ matrix.arch }}
+          # Both arch jobs push concurrently; arch-independent layers (COPYed
+          # scripts) can race on GHCR ("unknown blob" / "denied"). Pushes are
+          # idempotent, so retry with backoff.
+          for attempt in 1 2 3 4 5; do
+            if docker push $IMAGE:${{ github.sha }}-${{ matrix.arch }}; then break; fi
+            if [ "$attempt" = 5 ]; then echo "push failed after 5 attempts" >&2; exit 1; fi
+            echo "push attempt $attempt failed; retrying in $((attempt*15))s" >&2
+            sleep $((attempt*15))
+          done
         shell: bash
 
     manifest:
