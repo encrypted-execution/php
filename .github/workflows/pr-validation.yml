@@ -1,21 +1,19 @@
 name: PR Validation
 
-# Full Apache / HTTP / PEAR suite for every image in the upstream-style layout
-# (<version>/bookworm/apache), built natively on both architectures we publish.
+# Full Apache / HTTP / PEAR / secrecy suite for every image in the
+# upstream-style layout (<version>/<suite>/apache, e.g. 8.5/trixie/apache and
+# 8.5/bookworm/apache), built natively on both architectures we publish.
 #
 # No path filter: "validate (ubuntu-latest)" and "validate (ubuntu-24.04-arm)"
 # are REQUIRED checks on main, and a path-filtered required check never
-# reports on unrelated PRs, blocking them forever.
+# reports on unrelated PRs, blocking them forever. Every variant is built and
+# tested INSIDE these two jobs (a loop, not a matrix), so adding a version or
+# suite directory keeps the job (and required-check) names unchanged.
 on:
   pull_request:
     branches:
       - main
   workflow_dispatch:
-
-env:
-  # Version directories built and tested by this job (newest last). Adding a
-  # version here keeps the job (and required-check) names unchanged.
-  VERSIONS: "8.5"
 
 jobs:
   validate:
@@ -24,7 +22,7 @@ jobs:
       matrix:
         runner: [ubuntu-latest, ubuntu-24.04-arm]
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
+    timeout-minutes: 150
     permissions:
       contents: read
     steps:
@@ -34,15 +32,18 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
+      - name: Generated Dockerfiles match Dockerfile.template
+        run: ./apply-templates.sh --check
+
       - name: Build images (fresh random dialect each)
         shell: bash
         run: |
           set -euo pipefail
-          for v in $VERSIONS; do
-            echo "::group::build $v/bookworm/apache"
-            time docker build -f "$v/bookworm/apache/Dockerfile" \
+          for d in [0-9]*/*/apache; do
+            echo "::group::build $d"
+            time docker build -f "$d/Dockerfile" \
               --build-arg SCRAMBLE_SEED="$(openssl rand -hex 16)" \
-              -t "ee-php:$v-apache-pr" .
+              -t "ee-php:${d//\//-}-pr" .
             echo "::endgroup::"
           done
 
@@ -50,8 +51,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          for v in $VERSIONS; do
-            IMG="ee-php:$v-apache-pr" engine/tests/apache-test.sh
+          for d in [0-9]*/*/apache; do
+            echo "::group::$d"; IMG="ee-php:${d//\//-}-pr" engine/tests/apache-test.sh; echo "::endgroup::"
           done
 
       - name: Per-container dialect (A and B differ, cross-dialect payload rejected, restart, PEAR, SCRAMBLE_SEED, fail-closed rebuild; prints timings)
@@ -59,6 +60,22 @@ jobs:
         run: |
           set -euo pipefail
           echo "nproc: $(nproc)"
-          for v in $VERSIONS; do
-            IMG="ee-php:$v-apache-pr" engine/tests/per-container-test.sh
+          for d in [0-9]*/*/apache; do
+            echo "::group::$d"; IMG="ee-php:${d//\//-}-pr" engine/tests/per-container-test.sh; echo "::endgroup::"
+          done
+
+      - name: Dialect secrecy (www-data cannot read token map, scrambled libphp.so/php, sources; seed not in env/logs; detection control)
+        shell: bash
+        run: |
+          set -euo pipefail
+          for d in [0-9]*/*/apache; do
+            echo "::group::$d"; IMG="ee-php:${d//\//-}-pr" engine/tests/secrecy-test.sh; echo "::endgroup::"
+          done
+
+      - name: EE_APP_EXCLUDE (symlinked, never transformed, vanilla PHP there does not run; control; fail closed)
+        shell: bash
+        run: |
+          set -euo pipefail
+          for d in [0-9]*/*/apache; do
+            echo "::group::$d"; IMG="ee-php:${d//\//-}-pr" engine/tests/app-exclude-test.sh; echo "::endgroup::"
           done

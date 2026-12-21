@@ -1,13 +1,17 @@
 # Contributing to this repository
 
-Unlike upstream docker-library/php, the Dockerfiles here are written by hand
-(there are no templates). The layout mirrors upstream so that versions and
-variants can sit side by side:
+As upstream docker-library/php, the per-variant Dockerfiles are GENERATED from
+one template, and the layout mirrors upstream so that versions and suites sit
+side by side:
 
-- `<version>/<suite>/<variant>/Dockerfile`, e.g. `8.5/bookworm/apache/Dockerfile`,
-  builds `ghcr.io/encrypted-execution/php:<version>-<variant>-<suite>`
-  `FROM php:<version>-<variant>-<suite>`. The build context is the repository
-  root: `docker build -f 8.5/bookworm/apache/Dockerfile .`
+- `Dockerfile.template` is the only Dockerfile to edit; `./apply-templates.sh`
+  writes `<version>/<suite>/apache/Dockerfile` for every existing directory
+  (`%%VERSION%%`, `%%SUITE%%`). CI (`./apply-templates.sh --check`) fails if a
+  generated file is out of date.
+- `<version>/<suite>/apache/Dockerfile`, e.g. `8.5/trixie/apache/Dockerfile`,
+  builds `ghcr.io/encrypted-execution/php:<version>-apache-<suite>`
+  `FROM php:<version>-apache-<suite>`. The build context is the repository
+  root: `docker build -f 8.5/trixie/apache/Dockerfile .`
 - `engine/` is shared by every version directory: the scrambler, the source
   transformer, the entrypoint, the tests and the differential-test corpus.
 - `legacy/go-pipeline/` is the deprecated Go-scrambler image; it only gets
@@ -15,8 +19,8 @@ variants can sit side by side:
 
 ## Adding a PHP version
 
-1. Copy an existing version directory (e.g. `8.5/bookworm/apache`) and change
-   `PHP_BASE`.
+1. `mkdir -p <version>/<suite>/apache && ./apply-templates.sh` (one directory
+   per upstream suite: today trixie and bookworm).
 2. Build it. The scrambler runs with `--strict`, so if the Zend scanner or
    `zend_API.c` moved in that version the build fails and names the patch site;
    fix the anchor in `engine/scrambler/src/main.rs` without changing the output
@@ -27,17 +31,22 @@ variants can sit side by side:
    - run `engine/difftest/zend-diff.sh`, and list each mismatch in
      `engine/difftest/zend-known-divergences-<major.minor>.txt` only if it is a
      by-design category (see `engine/README.md`, Limitations).
-4. Add the version to `VERSIONS` in `.github/workflows/pr-validation.yml` and
-   `engine-validation.yml`, to the `version` matrices in `php-publish.yml`, and
-   to the tags table in the README.
+4. PR validation picks up every `[0-9]*/*/apache` directory by itself (inside
+   the existing jobs, so the required check names do not change). Add the
+   version / suite to the `version` / `suite` matrices in `php-publish.yml`
+   (and `LATEST` / `DEFAULT_SUITE` there if it is the newest), and to the tags
+   table in the README.
 
 ## Tests
 
 All test scripts take an already-built image:
 
 ```bash
-docker build -f 8.5/bookworm/apache/Dockerfile -t ee-php:dev .
+docker build -f 8.5/trixie/apache/Dockerfile -t ee-php:dev .
 IMG=ee-php:dev engine/tests/apache-test.sh
+IMG=ee-php:dev engine/tests/per-container-test.sh
+IMG=ee-php:dev engine/tests/secrecy-test.sh
+IMG=ee-php:dev engine/tests/app-exclude-test.sh
 IMG=ee-php:dev engine/tests/dropin-test.sh
 IMG=ee-php:dev engine/tests/validate.sh
 docker run --rm -v "$PWD/engine/difftest:/difftest:ro" ee-php:dev /difftest/cases.sh

@@ -71,13 +71,18 @@ docker rm -f ee-demo
 
 | Tags | PHP | Variant | Dockerfile |
 |---|---|---|---|
-| `8.5.14-apache-bookworm`, `8.5.14-apache`, `8.5-apache-bookworm`, `8.5-apache`, `8.5`, `latest` | 8.5 | Apache (mod_php), Debian bookworm | [`8.5/bookworm/apache/Dockerfile`](8.5/bookworm/apache/Dockerfile) |
+| `8.5.14-apache-trixie`, `8.5-apache-trixie`, `8.5.14-apache`, `8.5-apache`, `8.5`, `latest` | 8.5 | Apache (mod_php), Debian trixie | [`8.5/trixie/apache/Dockerfile`](8.5/trixie/apache/Dockerfile) |
+| `8.5.14-apache-bookworm`, `8.5-apache-bookworm` | 8.5 | Apache (mod_php), Debian bookworm | [`8.5/bookworm/apache/Dockerfile`](8.5/bookworm/apache/Dockerfile) |
 
-The full-version tags (`8.5.14-...`) follow the upstream `php:8.5-apache-bookworm`
-release the image was built from. Every publish also pushes immutable
-`<git-sha>-8.5-apache` tags (plus `-amd64` / `-arm64`) and `<git-sha>` for the
-newest version. The dialect baked into each published image is random per
-publish, but by default no container uses it (next section).
+The apache tags are exactly upstream's (`library/php` in
+docker-library/official-images): `php:8.5-apache` is Debian trixie, and
+bookworm only has `-bookworm` tags. `8.5` and `latest` are extras of this
+repository (upstream gives them to its CLI variant; only Apache is built here),
+and point at `8.5-apache`. The full-version tags (`8.5.14-...`) follow the
+upstream release the image was built from. Every publish also pushes immutable
+`<git-sha>-8.5-apache-<suite>` tags, `<git-sha>-8.5-apache` and `<git-sha>`
+(trixie). The dialect baked into each published image is random per publish,
+but by default no container uses it (next section).
 
 ## A new dialect for every container
 
@@ -153,13 +158,36 @@ What the entrypoint does on every start (scrambling on):
 2. transforms PHP's own library tree (`/usr/local/lib/php`: PEAR, pecl) into
    the dialect, so `pear` and `pecl` keep working;
 3. deep-copies `/var/www/html` (it can be mounted read-only) to
-   `/var/www/scrambled` and transforms every `.php` file in the copy;
+   `/var/www/scrambled` and transforms every `.php` file in the copy, except
+   the paths in `EE_APP_EXCLUDE` (below);
 4. points Apache at the copy: `/var/www/html` in the Apache config becomes
    `/var/www/scrambled`, and an `APACHE_DOCUMENT_ROOT` under `/var/www/html` is
    remapped the same way (`/var/www/html/public` -> `/var/www/scrambled/public`).
 
 Then it runs upstream's `docker-php-entrypoint` with your command
 (`apache2-foreground` by default).
+
+## Data directories: `EE_APP_EXCLUDE`
+
+The app is deep-copied on every start. Directories that hold data rather than
+code (uploads, caches) should not be: list them, relative to `/var/www/html`,
+separated by `:` or newlines, and the copy gets a symlink to the original
+instead. Writes through the link land in the original (your volume), so they
+survive restarts, and large data is not copied.
+
+```bash
+docker run -d -p 8080:80 \
+  -v wp-code:/var/www/html \
+  -e EE_APP_EXCLUDE=wp-content/uploads:wp-content/cache \
+  ghcr.io/encrypted-execution/php:8.5-apache
+```
+
+Excluded paths are **never transformed**, so a `.php` file in them is vanilla
+PHP and does not parse: an attacker who uploads `shell.php` there gets a
+Parse error. Without the exclusion, a file uploaded into the app tree would be
+copied and transformed (and so run) at the next container start; excluding
+upload directories closes that. A missing directory is created in the mount
+if it is writable; absolute paths and `..` stop the container.
 
 ## Build your own with a private seed
 
@@ -171,7 +199,7 @@ registry:
 ```bash
 git clone https://github.com/encrypted-execution/php.git
 cd php
-docker build -f 8.5/bookworm/apache/Dockerfile \
+docker build -f 8.5/trixie/apache/Dockerfile \
   --build-arg SCRAMBLE_SEED="$(openssl rand -hex 16)" \
   -t my-php:8.5-apache .
 ```
@@ -193,8 +221,39 @@ with a new seed whenever you want to rotate the dialect.
 | `SCRAMBLE_DIALECT` | `per-container` | `per-container`: fresh dialect built at the container's first start. `baked`: the image's dialect, no rebuild |
 | `SCRAMBLE_SEED` | random | Seed for the per-container dialect (same seed, same dialect; keep it secret) |
 | `SCRAMBLE_FACTORS` | `all` | Factors of the per-container dialect: `keywords,operators,symbols,syntax` or `all` |
+| `EE_APP_EXCLUDE` | empty | Paths under `APP_ROOT` (`:` or newline separated) symlinked into the served copy instead of copied and transformed (data directories) |
 | `--build-arg SCRAMBLE_SEED` | random | Seed for the image's baked dialect (keep it private) |
 | `--build-arg SCRAMBLE_FACTORS` | `all` | Factors of the baked dialect |
+
+## Dialect secrecy inside the container
+
+The dialect is the secret, so the files that reveal it are root-only after the
+entrypoint has run (it also repairs them if a derived image loosened them):
+
+| Path | Mode |
+|---|---|
+| `/var/lib/encrypted-execution/` (token map) | `0700` dir, map `0600`, root |
+| `/usr/local/src/encrypted-execution/php` (patched scanner, objects, unstripped binaries) | `0700` root |
+| `/usr/lib/apache2/modules/libphp.so` and `libphp.so.scrambled` | `0600` root: Apache loads modules as root before it starts the `www-data` workers |
+| `/usr/local/bin/php` and `php.scrambled` | `0711` root: **execute-only**. `www-data` can run the CLI (cron jobs, `su www-data -s /bin/sh -c 'php ...'`) but not read it, and a process whose binary its user cannot read is non-dumpable, so `/proc/<pid>/mem` is closed too |
+| `/usr/local/lib/php.ee-pristine` (vanilla PEAR copy) | `0700` root |
+
+`SCRAMBLE_SEED` is removed from the environment Apache and PHP inherit
+(`getenv()`, `$_SERVER`, `phpinfo()`), the seed is passed to the scrambler
+through the environment rather than `argv`, and the log only shows a
+fingerprint (the first 16 hex digits of the token map's SHA-256). At rest the
+image keeps the vanilla `php` (`0755`), so `docker-php-ext-install`, `pecl` and
+`composer` in derived-image `RUN` steps work as usual.
+`engine/tests/secrecy-test.sh` checks all of this as `www-data`, both from a
+shell and from PHP running in an Apache worker, with a control showing that
+the check detects a readable file.
+
+What this does **not** hide: the served code itself. `www-data` has to read
+`/var/www/scrambled` to run it, so an attacker who can read arbitrary files
+*and* knows the original source (a public CMS, or `/var/www/html` read the
+same way) can line the two up and recover most of the dialect. The
+root-only permissions remove the direct read of the dialect and of the
+interpreter; they do not make an app with a file-disclosure bug safe.
 
 ## Limitations
 
@@ -219,7 +278,8 @@ The full list, the factor table, and how each of these was measured is in
 
 ## How it is tested
 
-Every PR builds every image natively on amd64 and arm64 and runs:
+Every PR builds every image (trixie and bookworm) natively on amd64 and arm64
+and runs:
 
 * `engine/tests/apache-test.sh`: Apache/HTTP suite. Scrambling-off control
   (app works, injected PHP executes, PEAR works); scrambling on by default (app
@@ -234,6 +294,14 @@ Every PR builds every image natively on amd64 and arm64 and runs:
   ways; `docker restart` keeps the dialect; read-only mount untouched; same
   `SCRAMBLE_SEED`, same dialect; `baked` mode; a failing rebuild stops the
   container; prints the rebuild and start times;
+* `engine/tests/secrecy-test.sh`: `www-data` (shell and Apache worker) cannot
+  read the token map, the scrambled module/CLI, the build tree or the workers'
+  `/proc`; the seed is not in PHP's environment or the logs; `www-data` can
+  still run the CLI; a loosened file is detected (control) and re-hardened on
+  restart;
+* `engine/tests/app-exclude-test.sh`: `EE_APP_EXCLUDE` paths are symlinks,
+  never transformed, vanilla PHP in them does not run (control: without the
+  exclusion it would), writes persist, unsafe entries stop the container;
 * `engine/tests/dropin-test.sh`: the same app scrambled vs not, byte-identical over HTTP;
 * `engine/tests/validate.sh`: toy programs byte-identical, original source rejected;
 * `engine/difftest/cases.sh`: dialect regression corpus;
@@ -248,7 +316,8 @@ Publishing runs the same suites on the exact image before pushing it.
 
 | Path | What |
 |---|---|
-| `<version>/bookworm/apache/Dockerfile` | One image per upstream version and variant, `FROM php:<version>-apache-bookworm` |
+| `Dockerfile.template`, `apply-templates.sh` | The one Dockerfile, and the script that generates every variant from it |
+| `<version>/<suite>/apache/Dockerfile` | Generated: one image per upstream version and suite, `FROM php:<version>-apache-<suite>` |
 | `engine/` | Shared engine: Rust scrambler, PHP source transformer, entrypoint, difftest corpus, tests |
 | `legacy/go-pipeline/` | The deprecated Go-scrambler image (below) |
 

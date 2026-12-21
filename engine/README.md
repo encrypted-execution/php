@@ -1,6 +1,6 @@
 # engine: the shared scrambling pipeline
 
-The parts every image in this repository (`<version>/bookworm/apache/`) is
+The parts every image in this repository (`<version>/<suite>/apache/`) is
 built from. Given a PHP source tree, it compiles a **private scrambled PHP
 dialect** into the interpreter (CLI + Apache module); application code is
 deep-copied and transformed into that dialect at container start and executed
@@ -82,7 +82,7 @@ is the upstream build; with scrambling on, `php` is the scrambled one).
 
 ```bash
 # from the repository root
-docker build -f 8.5/bookworm/apache/Dockerfile -t ee-php:8.5-apache .
+docker build -f 8.5/trixie/apache/Dockerfile -t ee-php:8.5-apache .
 docker run --rm -v "$PWD/engine/difftest:/difftest:ro" ee-php:8.5-apache /difftest/cases.sh
 # RESULT: 34 passed, 0 failed (dialect regression corpus, PHP 8.5)
 mkdir -p /tmp/z && docker run --rm -v "$PWD/engine/difftest:/difftest:ro" -v /tmp/z:/results ee-php:8.5-apache /difftest/zend-diff.sh

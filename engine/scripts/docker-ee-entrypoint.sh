@@ -22,10 +22,18 @@
 #        pristine snapshot, so `pear` / `pecl` work under the dialect
 #     3. deep-copy the app from APP_ROOT (/var/www/html, may be read-only) to
 #        SCRAMBLED_ROOT (/var/www/scrambled) and transform every .php file
-#        into the dialect; the mounted source is never modified
+#        into the dialect; the mounted source is never modified. Paths listed
+#        in EE_APP_EXCLUDE (relative to APP_ROOT, ':' or newline separated,
+#        e.g. wp-content/uploads) are not copied or transformed: the copy gets
+#        a symlink to the original instead (data directories). PHP files
+#        reached through them are vanilla, so they do not parse.
 #     4. point Apache at SCRAMBLED_ROOT: every `/var/www/html` in the Apache
 #        config becomes SCRAMBLED_ROOT, and an APACHE_DOCUMENT_ROOT under
 #        APP_ROOT is remapped the same way (upstream's documented docroot knob)
+#     5. dialect secrecy: the token map, the build tree, the scrambled
+#        libphp.so and the pristine PEAR copy are root-only; the scrambled CLI
+#        is execute-only (0711); SCRAMBLE_SEED is removed from the environment
+#        Apache and PHP inherit. www-data cannot read the dialect material.
 #     Any failure aborts the container: it never serves vanilla PHP.
 #
 #   SCRAMBLE_ON_START=false (or 0/no/off)
@@ -45,6 +53,7 @@ MODDIR="${EE_APACHE_MODDIR:-/usr/lib/apache2/modules}"
 PHPLIB=/usr/local/lib/php
 PHPLIB_PRISTINE=/usr/local/lib/php.ee-pristine
 VANILLA_PHP="$BINDIR/php.vanilla"
+EE_PHP_SRC="${EE_PHP_SRC:-/usr/local/src/encrypted-execution/php}"
 
 # All entrypoint output goes to stderr, so `docker run IMG php script.php > out`
 # leaves stdout to the program, as with the upstream image.
@@ -67,11 +76,93 @@ activate() { # snapshot live
 refresh_phplib() { # transform?
     rm -rf "$PHPLIB.ee-new"
     cp -a "$PHPLIB_PRISTINE" "$PHPLIB.ee-new"
+    chmod 0755 "$PHPLIB.ee-new"   # the pristine snapshot itself is root-only
     if [ "$1" = 1 ]; then
         "$VANILLA_PHP" "$TRANSFORMER" --dir "$PHPLIB.ee-new" "$TOKEN_MAP" php 2>&1 | sed 's/^/[encrypted-execution]   lib: /' >&2
     fi
     rm -rf "$PHPLIB"
     mv "$PHPLIB.ee-new" "$PHPLIB"
+}
+
+# Dialect secrecy: make everything that reveals the dialect root-only (also
+# repairs a derived image that loosened permissions), then verify it.
+# harden_dialect [live]: with "live", also the installed (scrambled) php and
+# libphp.so. Runs as root before any unprivileged process exists.
+harden_dialect() {
+    local f php=() mod=()
+    php=("$BINDIR/php.scrambled"); mod=("$MODDIR/libphp.so.scrambled")
+    if [ "${1:-}" = live ]; then php+=("$BINDIR/php"); mod+=("$MODDIR/libphp.so"); fi
+    chown root:root "$STATE" "$EE_PHP_SRC" "$PHPLIB_PRISTINE" "${php[@]}" "${mod[@]}"
+    chmod 0700 "$STATE" "$EE_PHP_SRC" "$PHPLIB_PRISTINE"
+    chmod 0711 "${php[@]}"     # execute-only: www-data may run the CLI, not read it
+    chmod 0600 "${mod[@]}"     # Apache loads modules as root, before forking workers
+    [ ! -e "$TOKEN_MAP" ] || { chown root:root "$TOKEN_MAP"; chmod 0600 "$TOKEN_MAP"; }
+    for f in "$STATE" "$EE_PHP_SRC" "$PHPLIB_PRISTINE" "$TOKEN_MAP" "${php[@]}" "${mod[@]}"; do
+        [ -e "$f" ] || continue
+        case "$(stat -c '%u %a' "$f")" in
+            "0 700"|"0 600"|"0 711") ;;
+            *) die "dialect material $f is not root-only ($(stat -c '%U %a' "$f"))";;
+        esac
+    done
+}
+
+# EE_APP_EXCLUDE: relative paths under APP_ROOT that are symlinked into the
+# served copy instead of copied + transformed. Fills EXCLUDES (normalised);
+# dies on an unsafe entry.
+app_excludes() {
+    local p raw="${EE_APP_EXCLUDE:-}"
+    EXCLUDES=()
+    while IFS= read -r p; do
+        p="${p#"${p%%[![:space:]]*}"}"; p="${p%"${p##*[![:space:]]}"}"   # trim
+        while [ "${p#./}" != "$p" ]; do p="${p#./}"; done
+        while [ "${p%/}" != "$p" ]; do p="${p%/}"; done
+        [ -n "$p" ] || continue
+        case "/$p/" in
+            //*|*/../*|*/./*|*//*) die "EE_APP_EXCLUDE entry '$p' must be a plain relative path under $APP_ROOT";;
+        esac
+        EXCLUDES+=("$p")
+    done <<<"${raw//:/$'\n'}"
+}
+
+# Deep-copy APP_ROOT to SCRAMBLED_ROOT, leaving out the excluded paths.
+copy_app() {
+    local -a ex=() kept=() targs=()
+    local p q skip
+    app_excludes
+    ex=("${EXCLUDES[@]}")
+    rm -rf "$SCRAMBLED_ROOT"
+    mkdir -p "$APP_ROOT"
+    if [ "${#ex[@]}" -eq 0 ]; then
+        cp -a "$APP_ROOT" "$SCRAMBLED_ROOT"
+        return
+    fi
+    # an entry inside another excluded entry is already covered by its parent
+    for p in "${ex[@]}"; do
+        skip=0
+        for q in "${ex[@]}"; do case "$p" in "$q"/*) skip=1;; esac; done
+        [ "$skip" = 1 ] || kept+=("$p")
+    done
+    for p in "${kept[@]}"; do targs+=("--exclude=./$p"); done
+    mkdir -p "$SCRAMBLED_ROOT"
+    tar -C "$APP_ROOT" --anchored --no-wildcards "${targs[@]}" -cf - . | tar -C "$SCRAMBLED_ROOT" -xf -
+    for p in "${kept[@]}"; do
+        if [ ! -e "$APP_ROOT/$p" ] && [ ! -L "$APP_ROOT/$p" ]; then
+            if mkdir -p "$APP_ROOT/$p" 2>/dev/null; then
+                log "EE_APP_EXCLUDE: created missing $APP_ROOT/$p"
+            else
+                log "EE_APP_EXCLUDE: WARNING: $APP_ROOT/$p does not exist (and cannot be created); linking anyway"
+            fi
+        fi
+        mkdir -p "$(dirname "$SCRAMBLED_ROOT/$p")"
+        # the parent must be a real directory of the copy, never a link out of it
+        case "$(cd "$(dirname "$SCRAMBLED_ROOT/$p")" && pwd -P)/" in
+            "$(cd "$SCRAMBLED_ROOT" && pwd -P)"/*) ;;
+            *) die "EE_APP_EXCLUDE entry '$p' resolves outside $SCRAMBLED_ROOT";;
+        esac
+        rm -rf "${SCRAMBLED_ROOT:?}/$p"
+        ln -s "$APP_ROOT/$p" "$SCRAMBLED_ROOT/$p"
+        log "EE_APP_EXCLUDE: $SCRAMBLED_ROOT/$p -> $APP_ROOT/$p (not copied, not transformed)"
+    done
 }
 
 for f in "$BINDIR/php.vanilla" "$BINDIR/php.scrambled" "$MODDIR/libphp.so.vanilla" "$MODDIR/libphp.so.scrambled"; do
@@ -163,6 +254,9 @@ if ! is_off "${SCRAMBLE_ON_START:-true}"; then
             exit($n > 0 ? 0 : 1);' "$TOKEN_MAP" "$bin" \
             || die "$bin was not built for the dialect in $TOKEN_MAP"
     done
+    # 1b. dialect material root-only (after the self-checks, which run as root
+    #     with no unprivileged process yet, so each check reports its own reason)
+    harden_dialect live
     log "scrambled interpreter active (CLI + Apache module): vanilla PHP rejected, dialect verified"
     if [ -f "$STATE/per-container-dialect.pending" ]; then
         mv -f "$STATE/per-container-dialect.pending" "$STATE/per-container-dialect"
@@ -171,10 +265,9 @@ if ! is_off "${SCRAMBLE_ON_START:-true}"; then
     # 2. PHP library tree (PEAR / pecl) in the dialect
     refresh_phplib 1
 
-    # 3. deep copy + transform the application
-    rm -rf "$SCRAMBLED_ROOT"
-    mkdir -p "$APP_ROOT"
-    cp -a "$APP_ROOT" "$SCRAMBLED_ROOT"
+    # 3. deep copy + transform the application (EE_APP_EXCLUDE: symlinked,
+    #    never transformed; the transformer does not follow symlinks)
+    copy_app
     "$VANILLA_PHP" "$TRANSFORMER" --dir "$SCRAMBLED_ROOT" "$TOKEN_MAP" php 2>&1 | sed 's/^/[encrypted-execution]   app: /' >&2
     log "app $APP_ROOT deep-copied to $SCRAMBLED_ROOT and transformed into the dialect"
 
@@ -206,8 +299,13 @@ WARN
     activate "$BINDIR/php.vanilla" "$BINDIR/php"
     activate "$MODDIR/libphp.so.vanilla" "$MODDIR/libphp.so"
     refresh_phplib 0
+    harden_dialect
 fi
 trap - ERR
+
+# The seed determines the dialect: keep it out of the environment that Apache,
+# PHP (getenv, phpinfo, $_SERVER) and their children inherit.
+unset SCRAMBLE_SEED
 
 # Transition alias for the retired ghcr.io/encrypted-execution/scrambled-php
 # image, whose default command was `serve` (PHP's built-in server).
