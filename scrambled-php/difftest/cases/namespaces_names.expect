@@ -1,0 +1,9 @@
+Outer\Inner\fn1constOuter\Inner\Cls::m|Outer\Inner\Cls11
+3
+Outer\Inner\Cls::m|Outer\Inner\Clsinst
+Outer\Inner\Cls::m|Outer\Inner\ClsOuter\Inner\Cls::m|Outer\Inner\Cls
+{"dyn":1,"a b":2}2
+{"dyn":1,"a b":2}"o"
+
+--- stderr ---
+--- exit 0

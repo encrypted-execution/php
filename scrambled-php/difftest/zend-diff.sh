@@ -1,0 +1,75 @@
+#!/usr/bin/env bash
+# Differential run of PHP's own language tests, INSIDE the scrambled image:
+#   docker run --rm -v "$PWD/difftest:/difftest:ro" -v "$OUT:/results" IMAGE /difftest/zend-diff.sh
+# For each extracted .phpt case: run it under vanilla php (twice, to detect and
+# exclude nondeterministic tests), then transform the whole test tree into the
+# dialect and run it under the scrambled php AT THE SAME PATH. stdout, stderr
+# and exit code must match. A second oracle compiles every case without running
+# it and diffs the opcode dumps (catches miscompiles that output can't see).
+# Results land in /results (summary.txt, mismatches-*.txt, raw outputs).
+set -euo pipefail
+DICT=/var/lib/encrypted-execution/token-map.json
+T="${TRANSFORMER:-/usr/local/bin/ee-transform.php}"
+D=/difftest
+R=/results
+JOBS="${JOBS:-$(nproc)}"
+DIRS="${PHPT_DIRS:-Zend/tests tests/lang ext/tokenizer/tests}"
+W=/w
+rm -rf "$W"; mkdir -p "$W" "$R"
+
+echo "== extract phpt cases ($DIRS) =="
+mkdir -p $W/base
+for d in $DIRS; do mkdir -p "$W/base/$(dirname "$d")"; cp -a "/usr/src/php/$d" "$W/base/$d"; done
+php.vanilla $D/phpt-extract.php $W/base $W/list $DIRS 2> >(tee $R/extract.txt >&2)
+
+run_phase() { # name php transform?
+    rm -rf $W/t; cp -a $W/base $W/t
+    if [ "$3" = 1 ]; then
+        php.vanilla $T --dir $W/t $DICT php,inc > /dev/null 2>$R/transform-$1.txt || true
+        tail -n +1 $R/transform-$1.txt | head -3
+    fi
+    echo "== run $1 ($(wc -l < $W/list) cases, $JOBS jobs) =="
+    php.vanilla $D/difftest.php run --php "$2" --root $W/t --list $W/list --out $R/$1 --jobs "$JOBS" --timeout 30
+}
+run_phase v1 /usr/local/bin/php.vanilla 0
+run_phase v2 /usr/local/bin/php.vanilla 0
+run_phase s  /usr/local/bin/php 1
+
+echo "== opcode dumps =="
+# The wrapper is compiled (and dumped) too, so both spellings live at one path.
+printf '<?php opcache_compile_file($argv[1]);\n' > $W/wrap.php
+rm -rf $W/t; cp -a $W/base $W/t
+php.vanilla $D/difftest.php opdump --php /usr/local/bin/php.vanilla --wrapper $W/wrap.php --root $W/t --list $W/list --out $R/opv --jobs "$JOBS"
+php.vanilla $T --dir $W/t $DICT php,inc > /dev/null 2>&1 || true
+php.vanilla $T $W/wrap.php $W/wrap.php $DICT >/dev/null
+php.vanilla $D/difftest.php opdump --php /usr/local/bin/php --wrapper $W/wrap.php --root $W/t --list $W/list --out $R/ops --jobs "$JOBS"
+
+{
+echo "== flaky (vanilla run 1 vs run 2) =="
+php.vanilla $D/difftest.php compare --a $R/v1 --b $R/v2 --list $W/list --report $R/flaky.txt || true
+cut -f1 $R/flaky.txt > $R/exclude.txt
+echo "== RUNTIME DIFFERENTIAL (vanilla vs scrambled, flaky excluded) =="
+php.vanilla $D/difftest.php compare --a $R/v1 --b $R/s --list $W/list --exclude $R/exclude.txt --report $R/mismatches-run.txt || true
+echo "== OPCODE DIFFERENTIAL (vanilla vs scrambled compile) =="
+php.vanilla $D/difftest.php compare --a $R/opv --b $R/ops --list $W/list --report $R/mismatches-opcodes.txt || true
+} | tee $R/summary.txt
+cp $W/list $R/list.txt
+
+# Gate: every mismatch must be a documented, by-design divergence.
+KNOWN="${KNOWN:-$D/zend-known-divergences.txt}"
+{ sed 's/\t.*//; s/$/\trun/' $R/mismatches-run.txt; sed 's/\t.*//; s/$/\topcodes/' $R/mismatches-opcodes.txt; } | sort > $R/actual.txt
+grep -v '^#' "$KNOWN" | cut -f1,2 | sort > $R/known.txt
+comm -23 $R/actual.txt $R/known.txt > $R/unexpected.txt
+comm -13 $R/actual.txt $R/known.txt > $R/stale.txt
+echo "== known by-design divergences: $(wc -l < $R/known.txt); unexpected mismatches: $(wc -l < $R/unexpected.txt); listed-but-now-identical: $(wc -l < $R/stale.txt) ==" | tee -a $R/summary.txt
+if [ -s $R/stale.txt ]; then echo "(info) listed divergences that no longer occur (flaky-excluded or fixed):"; cat $R/stale.txt; fi
+if [ -s $R/unexpected.txt ]; then
+    echo "UNEXPECTED mismatches (vanilla vs scrambled):"
+    while IFS=$'\t' read -r c kind; do
+        if [ "$kind" = run ]; then a=$R/v1; b=$R/s; else a=$R/opv; b=$R/ops; fi
+        echo "--- $c ($kind)"; { diff "$a/$c.out" "$b/$c.out" || true; } > $W/d.txt; head -15 $W/d.txt
+        { diff "$a/$c.err" "$b/$c.err" 2>/dev/null || true; } > $W/d.txt; head -5 $W/d.txt
+    done < $R/unexpected.txt
+    exit 1
+fi
+echo "RESULT: PHP language-test differential clean"

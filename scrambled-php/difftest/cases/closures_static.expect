@@ -1,0 +1,12 @@
+2
+0
+100
+magic:missingYN
+6
+2
+1,2,3
+1,4,9
+nested arrow
+
+--- stderr ---
+--- exit 0

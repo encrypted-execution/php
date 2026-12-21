@@ -1,0 +1,4 @@
+neg kw-key plain
+
+--- stderr ---
+--- exit 0

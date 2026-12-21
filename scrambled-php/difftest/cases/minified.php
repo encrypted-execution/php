@@ -1,0 +1,1 @@
+<?php $a=1;$b=$a?-1:-2;$c=$a?:-3;$d=[$a=>-1,'k'=>+1];function f($x){return$x?-$x:+$x;}echo$b,$c,json_encode($d),f(2),f(0),"\n";if($a):echo'alt';else:echo'no';endif;echo"\n";$e=$a<=>-1;$g=$a!=-1;$h=$a==-1;$i=[-1=>'n'][-1];echo$e,(int)$g,(int)$h,$i,"\n";switch($a){case 1:-1;echo"c1\n";break;default:echo"d\n";}$l=fn($q)=>$q?:-9;echo$l(0),"\n";

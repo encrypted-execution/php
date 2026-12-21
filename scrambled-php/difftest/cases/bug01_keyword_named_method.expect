@@ -1,0 +1,7 @@
+list
+new
+bool(true)
+bool(true)
+
+--- stderr ---
+--- exit 0

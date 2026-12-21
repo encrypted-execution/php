@@ -1,0 +1,36 @@
+ifclistnewf
+pcplpfpass
+K::newlist()print(1)2forforeach
+echodefaultmatchreadonlyenumfnexitinclude
+__call(undefinedThing)__callStatic(other)
+bool(true)
+bool(true)
+bool(true)
+array(1) {
+  [0]=>
+  string(6) "K::new"
+}
+array(5) {
+  ["IF"]=>
+  string(2) "if"
+  ["CLASS_"]=>
+  string(1) "c"
+  ["LIST"]=>
+  string(4) "list"
+  ["NEW"]=>
+  string(3) "new"
+  ["FUNCTION"]=>
+  string(1) "f"
+}
+7/c/[]
+1/x/[3,4]
+0/spread/[]
+enum(1)readonly()
+emr
+string(1) "K"
+string(1) "K"
+string(1) "K"
+string(1) "K"
+
+--- stderr ---
+--- exit 0

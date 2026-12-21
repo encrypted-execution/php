@@ -1,0 +1,5 @@
+
+Parse error: Invalid body indentation level (expecting an indentation level of at least 1) in /w/c/heredoc_edges.php on line 5
+
+--- stderr ---
+--- exit 255

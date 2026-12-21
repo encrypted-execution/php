@@ -1,0 +1,20 @@
+<ul>
+  <li data-i="0">a</li>
+  <li data-i="1">b</li>
+</ul>
+many
+01
+ww
+neg
+ticks
+brace-html
+nested
+short echo multi2no newline after closeX
+close tag eats one newline
+after-comment
+after-hash
+block-ok3334after-star
+37
+
+--- stderr ---
+--- exit 0

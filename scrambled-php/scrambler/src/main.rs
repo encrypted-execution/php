@@ -239,13 +239,22 @@ fn rebuild_tokens_class(lines: &mut [String], removed: &[char]) {
     // Canonicalise: '^' not first, '-' last.
     remaining.sort_by_key(|&c| (c == '-', c == '^', c as u32));
     let class: String = remaining.into_iter().collect();
-    for line in lines.iter_mut() {
-        if line.trim_start().starts_with("TOKENS ") && line.contains('[') {
-            *line = format!("TOKENS [{}]", class);
-            return;
+    // Define SCRAMBLED_TOKENS next to TOKENS and point only the ST_IN_SCRIPTING
+    // catch-all at it. {TOKENS} itself stays vanilla because ST_VAR_OFFSET
+    // ("$a[-1]", lexed by the string sub-lexer with a literal `-`) uses it too.
+    let mut defined = false;
+    for i in 0..lines.len() {
+        if lines[i].trim_start().starts_with("TOKENS ") && lines[i].contains('[') {
+            let def = format!("{}\nSCRAMBLED_TOKENS [{}]", lines[i], class);
+            lines[i] = def;
+            defined = true;
+            break;
         }
     }
-    eprintln!("  [symbols] WARNING: TOKENS macro not found; class not rebuilt");
+    let catchall = replace_on_rule_line(lines, "<ST_IN_SCRIPTING>{TOKENS}", "{TOKENS}", "{SCRAMBLED_TOKENS}");
+    if !defined || !catchall {
+        eprintln!("  [symbols] WARNING: TOKENS macro/catch-all not found; class not rebuilt");
+    }
 }
 
 // ----------------------------------------------------------------------------
@@ -346,6 +355,13 @@ fn main() {
     // longest-match ambiguity against lexemes we keep.
     let mut used: HashSet<String> = HashSet::new();
     let mut sym: Vec<String> = Vec::new(); // prefix-free registry of symbol lexemes
+    // `:` stays a literal single-char token (ternary, labels, alternative syntax,
+    // named args, return types) yet is in SYM_ALPHABET. It can sit directly
+    // before a scrambled lexeme in whitespace-free source (`$a?1:-1`), so it is
+    // seeded into the prefix-free registry: no scrambled lexeme may start with
+    // `:`, otherwise `:` + the next lexeme could re-lex as a different, longer
+    // scrambled lexeme (e.g. `:` `,,` -> `:,` `,`).
+    sym.push(":".to_string());
     for &kw in KEYWORDS {
         used.insert(kw.to_string());
         used.insert(kw.to_uppercase());
@@ -489,6 +505,16 @@ fn main() {
         let n_close = replace_literal_all(&mut lines, "<ST_IN_SCRIPTING>\"?>\"",
             &format!("<ST_IN_SCRIPTING>\"{}\"", close_lex));
         if n_close > 0 {
+            // The close-tag action decides whether the optional trailing
+            // newline was consumed by testing for the literal last char `>`.
+            // A scrambled lexeme never ends in `>`, so unpatched every close
+            // tag would bump the line counter (all later __LINE__ / error
+            // lines drift). Test for the newline itself instead.
+            let n_fix = replace_literal_all(&mut lines, "if (yytext[yyleng-1] != '>') {",
+                "if (yytext[yyleng-1] == '\\n' || yytext[yyleng-1] == '\\r') {");
+            if n_fix != 1 {
+                eprintln!("  [syntax] WARNING: close-tag newline check not patched ({} sites)", n_fix);
+            }
             map.insert("?>".into(), close_lex);
             done += 1;
         } else {
@@ -497,6 +523,9 @@ fn main() {
         }
         counts.insert("syntax", (done, 0));
     }
+
+    patch_lookahead_rules(&mut lines, &map);
+    patch_internal_default_values(&args.php_src, &map);
 
     // Write patched scanner.
     let new_content = lines.join("\n");
@@ -531,6 +560,204 @@ fn main() {
     for (factor, (done, skipped)) in &counts {
         eprintln!("  {}: {} scrambled, {} skipped", factor, done, skipped);
     }
+}
+
+/// Rules OUTSIDE plain `<ST_IN_SCRIPTING>"lexeme"` form that embed a renamed
+/// lexeme as LOOKAHEAD context (or share a character class with the renamed
+/// single chars). Renaming only the main rule leaves these looking for the
+/// vanilla spelling, which transformed code no longer contains:
+///
+///  * `enum` disambiguation: `"enum"{WS}("extends"|"implements")` keeps a class
+///    NAMED `enum` (e.g. `class A extends Enum implements I`) an identifier.
+///    With the keywords renamed the lookahead must name the scrambled lexemes,
+///    or the `"enum"{WS}[a-zA-Z_]` rule wins and yields T_ENUM -> parse error.
+///  * by-ref variadic params: `"&"{WS}("$"|"...")` must also see the scrambled
+///    `...`, or `function f(&...$a)` lexes `&` as the "not followed by var"
+///    token -> parse error.
+///  * `"${name}"`: `<ST_LOOKING_FOR_VARNAME>{LABEL}[[}]` must also accept the
+///    scrambled `}`; otherwise `name` is lexed as a constant, not a var name.
+///  * `"$a[-1]"`: the string var-offset state reuses `{TOKENS}` for its `-`.
+///    The ST_IN_SCRIPTING catch-all gets its own reduced class (the scrambled
+///    singles removed) instead, so `{TOKENS}` stays vanilla for ST_VAR_OFFSET.
+fn patch_lookahead_rules(lines: &mut [String], map: &BTreeMap<String, String>) {
+    if let (Some(ext), Some(imp)) = (map.get("extends"), map.get("implements")) {
+        let ok = replace_on_rule_line(
+            lines,
+            "<ST_IN_SCRIPTING>\"enum\"{WHITESPACE_OR_COMMENTS}(\"extends\"|\"implements\")",
+            "(\"extends\"|\"implements\")",
+            &format!("(\"{}\"|\"{}\")", ext, imp),
+        );
+        if !ok { eprintln!("  [keywords] WARNING: enum extends/implements lookahead not found"); }
+    }
+    if let Some(ell) = map.get("...") {
+        let ok = replace_on_rule_line(
+            lines,
+            "<ST_IN_SCRIPTING>\"&\"{OPTIONAL_WHITESPACE_OR_COMMENTS}(\"$\"|\"...\")",
+            "(\"$\"|\"...\")",
+            &format!("(\"$\"|\"{}\")", ell),
+        );
+        if !ok { eprintln!("  [operators] WARNING: & followed-by-vararg lookahead not found"); }
+    }
+    if let Some(rb) = map.get("}") {
+        let mut ok = false;
+        let prefix = "<ST_LOOKING_FOR_VARNAME>{LABEL}[[}]";
+        for idx in 0..lines.len() {
+            if lines[idx].trim_start().starts_with(prefix) {
+                lines[idx] = lines[idx].replacen("{LABEL}[[}]",
+                    &format!("{{LABEL}}(\"[\"|\"}}\"|\"{}\")", rb), 1);
+                // Action: give back the lookahead (1 char, or the whole
+                // scrambled `}` lexeme). Scrambled lexemes never contain `[`/`}`.
+                for j in idx + 1..(idx + 4).min(lines.len()) {
+                    if lines[j].contains("yyless(yyleng - 1);") {
+                        lines[j] = lines[j].replacen("yyless(yyleng - 1);",
+                            &format!("yyless(yyleng - ((yytext[yyleng - 1] == '[' || yytext[yyleng - 1] == '}}') ? 1 : {}));", rb.len()), 1);
+                        ok = true;
+                        break;
+                    }
+                }
+                break;
+            }
+        }
+        if !ok { eprintln!("  [symbols] WARNING: ${{name}} varname lookahead not patched"); }
+    }
+}
+
+/// C string literal for `s` (ASCII lexemes only).
+fn c_str(s: &str) -> String {
+    let mut o = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' => o.push_str("\\\""),
+            '\\' => o.push_str("\\\\"),
+            '?' => o.push_str("\\?"), // no trigraphs
+            _ => o.push(c),
+        }
+    }
+    o.push('"');
+    o
+}
+
+/// The engine itself compiles PHP source at runtime in one place: the default
+/// value of an INTERNAL function parameter (arginfo stores it as a source
+/// string such as "ENT_QUOTES | ENT_SUBSTITUTE | ENT_HTML401"). It is compiled
+/// via get_default_via_ast() whenever a named-argument call skips that
+/// parameter (`htmlspecialchars($s, double_encode: false)`) or Reflection asks
+/// for it. That string is vanilla PHP (plus an appended vanilla `;`), so under
+/// the scrambled lexer the call failed with a parse error "in  on line 1".
+/// Patch Zend/zend_API.c so the default-value source is first rewritten into
+/// the dialect by a small generated translator (string literals and numbers
+/// copied verbatim, keywords and operators/symbols mapped, identifiers after
+/// `::`/`->` left literal -- the same rules the PHP-side transformer applies).
+fn patch_internal_default_values(php_src: &std::path::Path, map: &BTreeMap<String, String>) {
+    let path = php_src.join("Zend/zend_API.c");
+    let src = match fs::read_to_string(&path) {
+        Ok(c) => c,
+        Err(e) => { eprintln!("  [defaults] WARNING: cannot read {}: {}", path.display(), e); return; }
+    };
+    let mut syms: Vec<(&String, &String)> = map.iter()
+        .filter(|(k, _)| k.as_str() != "?>" && !k.chars().next().map(|c| c.is_ascii_alphabetic()).unwrap_or(false))
+        .collect();
+    syms.sort_by(|a, b| b.0.len().cmp(&a.0.len())); // longest match first
+    let kws: Vec<(&String, &String)> = map.iter()
+        .filter(|(k, _)| k.chars().next().map(|c| c.is_ascii_alphabetic()).unwrap_or(false))
+        .collect();
+    let semi = map.get(";").cloned().unwrap_or_else(|| ";".to_string());
+
+    let mut c = String::new();
+    c.push_str("/* ---- encrypted-execution: generated by php-scrambler ---- */\n");
+    c.push_str("#include \"zend_smart_str.h\"\n");
+    c.push_str("static const char *const ee_sym_from[] = {");
+    for (k, _) in &syms { c.push_str(&c_str(k)); c.push_str(", "); }
+    c.push_str("NULL};\nstatic const char *const ee_sym_to[] = {");
+    for (_, v) in &syms { c.push_str(&c_str(v)); c.push_str(", "); }
+    c.push_str("NULL};\nstatic const char *const ee_kw_from[] = {");
+    for (k, _) in &kws { c.push_str(&c_str(k)); c.push_str(", "); }
+    c.push_str("NULL};\nstatic const char *const ee_kw_to[] = {");
+    for (_, v) in &kws { c.push_str(&c_str(v)); c.push_str(", "); }
+    c.push_str("NULL};\n");
+    c.push_str(&format!("#define EE_SEMI {}\n", c_str(&semi)));
+    c.push_str(r#"static zend_string *ee_translate_default(const char *s)
+{
+	smart_str out = {0};
+	size_t n = strlen(s), i = 0;
+	bool after_member = false;
+	while (i < n) {
+		unsigned char ch = (unsigned char) s[i];
+		if (ch == '\'' || ch == '"') {
+			size_t j = i + 1;
+			while (j < n && (unsigned char) s[j] != ch) { j += (s[j] == '\\' && j + 1 < n) ? 2 : 1; }
+			if (j < n) j++;
+			smart_str_appendl(&out, s + i, j - i); i = j; after_member = false;
+		} else if (ch == ' ' || ch == '\t' || ch == '\n' || ch == '\r') {
+			smart_str_appendc(&out, (char) ch); i++;
+		} else if ((ch >= '0' && ch <= '9') || (ch == '.' && i + 1 < n && s[i + 1] >= '0' && s[i + 1] <= '9')) {
+			size_t j = i;
+			while (j < n) {
+				unsigned char d = (unsigned char) s[j];
+				if ((d == 'e' || d == 'E') && j + 1 < n && (s[j + 1] == '+' || s[j + 1] == '-')
+						&& !(j > i + 1 && s[i] == '0' && (s[i + 1] == 'x' || s[i + 1] == 'X'))) { j += 2; continue; }
+				if (isalnum(d) || d == '_' || d == '.') { j++; continue; }
+				break;
+			}
+			smart_str_appendl(&out, s + i, j - i); i = j; after_member = false;
+		} else if (isalpha(ch) || ch == '_' || ch == '\\' || ch >= 0x80) {
+			size_t j = i, k;
+			while (j < n && (isalnum((unsigned char) s[j]) || s[j] == '_' || s[j] == '\\' || (unsigned char) s[j] >= 0x80)) j++;
+			const char *rep = NULL;
+			if (!after_member) {
+				for (k = 0; ee_kw_from[k]; k++) {
+					if (strlen(ee_kw_from[k]) == j - i && !zend_binary_strncasecmp(s + i, j - i, ee_kw_from[k], j - i, j - i)) { rep = ee_kw_to[k]; break; }
+				}
+			}
+			if (rep) smart_str_appends(&out, rep); else smart_str_appendl(&out, s + i, j - i);
+			i = j; after_member = false;
+		} else {
+			size_t k, len = 0;
+			for (k = 0; ee_sym_from[k]; k++) {
+				size_t l = strlen(ee_sym_from[k]);
+				if (l <= n - i && !memcmp(s + i, ee_sym_from[k], l)) { len = l; break; }
+			}
+			if (len) {
+				after_member = !strcmp(ee_sym_from[k], "::") || !strcmp(ee_sym_from[k], "->") || !strcmp(ee_sym_from[k], "?->");
+				smart_str_appends(&out, ee_sym_to[k]); i += len;
+			} else {
+				/* unscrambled lexeme (e.g. `[`, `.`, or `::` / `->` when the
+				 * operators factor is off): copy it; an identifier right after
+				 * a literal `::` / `->` is a member name and stays literal. */
+				if ((ch == ':' && i + 1 < n && s[i + 1] == ':') || (ch == '-' && i + 1 < n && s[i + 1] == '>')) {
+					smart_str_appendl(&out, s + i, 2); i += 2; after_member = true;
+				} else {
+					smart_str_appendc(&out, (char) ch); i++; after_member = false;
+				}
+			}
+		}
+	}
+	return smart_str_extract(&out);
+}
+/* ---- end encrypted-execution ---- */
+
+"#);
+
+    let anchor = "static zend_result get_default_via_ast(zval *default_value_zval, const char *default_value) {";
+    let old_concat = "\"<?php \", sizeof(\"<?php \") - 1, default_value, strlen(default_value), \";\", 1);";
+    if !src.contains(anchor) || !src.contains(old_concat) || src.contains("ee_translate_default") {
+        eprintln!("  [defaults] WARNING: get_default_via_ast() not found or already patched; internal default values NOT translated");
+        return;
+    }
+    let mut out = src.replacen(anchor, &format!("{}{}", c, anchor), 1);
+    out = out.replacen("\tzend_string *code = zend_string_concat3(\n\t\t".to_string().as_str(),
+        "\tzend_string *ee_dv = ee_translate_default(default_value);\n\tzend_string *code = zend_string_concat3(\n\t\t", 1);
+    out = out.replacen(old_concat,
+        "\"<?php \", sizeof(\"<?php \") - 1, ZSTR_VAL(ee_dv), ZSTR_LEN(ee_dv), EE_SEMI, sizeof(EE_SEMI) - 1);\n\tzend_string_release(ee_dv);", 1);
+    if !out.contains("zend_string *ee_dv = ee_translate_default") {
+        eprintln!("  [defaults] WARNING: concat site not patched");
+        return;
+    }
+    if let Err(e) = fs::write(&path, out) {
+        eprintln!("  [defaults] WARNING: cannot write {}: {}", path.display(), e);
+        return;
+    }
+    eprintln!("  [defaults] internal-arginfo default values are translated into the dialect");
 }
 
 fn json_string(s: &str) -> String {

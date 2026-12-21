@@ -1,0 +1,5 @@
+
+Fatal error: Cannot use "self" when no class scope is active in /w/c/modern_syntax.php on line 48
+
+--- stderr ---
+--- exit 255

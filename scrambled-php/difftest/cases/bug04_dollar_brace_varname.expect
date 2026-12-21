@@ -1,0 +1,8 @@
+
+Deprecated: Using ${var} in strings is deprecated, use {$var} instead in /w/c/bug04_dollar_brace_varname.php on line 3
+
+Deprecated: Using ${var} in strings is deprecated, use {$var} instead in /w/c/bug04_dollar_brace_varname.php on line 3
+X K
+
+--- stderr ---
+--- exit 0

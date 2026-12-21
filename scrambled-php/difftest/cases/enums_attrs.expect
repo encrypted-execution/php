@@ -1,0 +1,14 @@
+HSpadesSpades2
+bool(true)
+bool(true)
+NULL
+class named Enumsub
+Tag["cls"]
+Tag{"name":"two","opts":{"a":[1,2]}}
+["m"]
+Error: Cannot modify readonly property Box::$w
+big
+3
+
+--- stderr ---
+--- exit 0

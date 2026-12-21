@@ -38,6 +38,21 @@ jobs:
         working-directory: scrambled-php
         run: ./scripts/validate.sh all ci-${{ github.run_id }}
 
+      # Differential tests of the dialect against the image validate.sh just
+      # built (scrambled-php:scrambled). Vanilla PHP is the oracle: the same
+      # program, at the same path, transformed vs not -> identical results.
+      - name: Dialect regression corpus (vanilla vs scrambled, minimized repros + torture tests)
+        working-directory: scrambled-php
+        run: docker run --rm -v "$PWD/difftest:/difftest:ro" scrambled-php:scrambled /difftest/cases.sh
+
+      - name: PHP language tests differential (Zend/tests, tests/lang, ext/tokenizer)
+        shell: bash   # -eo pipefail: the progress filter must not mask a failure
+        working-directory: scrambled-php
+        run: |
+          mkdir -p "$RUNNER_TEMP/zend"
+          docker run --rm -v "$PWD/difftest:/difftest:ro" -v "$RUNNER_TEMP/zend:/results" \
+            scrambled-php:scrambled /difftest/zend-diff.sh 2>&1 | sed '/^  [0-9]*\/[0-9]*$/d'
+
       - name: Drop-in HTTP test (success + injection rejected + default ON, all factors)
         working-directory: scrambled-php
         run: ./scripts/dropin-test.sh all ci-${{ github.run_id }}

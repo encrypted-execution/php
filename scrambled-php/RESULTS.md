@@ -35,8 +35,9 @@ the correct literal form instead. Each was caught by running real software:
 |---|---|---|
 | `(int)` / `(array)` / `(unset)` casts | scanner has dedicated cast rules matching the literal type word | cast token passed through verbatim |
 | `::class` magic constant | compiler checks the literal member string `"class"`, not the token | `class` after `::` left literal (lexes as identifier, magic still fires) |
-| `"$obj->prop"` (simple interpolation) | string sub-lexer matches `->` with a literal rule | `->` left literal only inside simple interpolation; scrambled inside `{$…}` |
-| `// comment ?>` | one-line comment terminates at `?>` via hard-coded C | a newline is inserted so the comment ends before the scrambled close tag |
+| `"$obj->prop"`, `"$a[-1]"`, `"$a[key]"`, `"$o?->p"` (simple interpolation, also heredoc/backticks) | string sub-lexer matches these with literal rules | every token left literal inside simple interpolation; scrambled inside `{$…}` |
+| `// comment ?>` | one-line comment terminates at `?>` via hard-coded C | rewritten as `/* comment */` so the comment ends before the scrambled close tag without shifting line numbers |
+| keywords used as names (`function list()`, `Foo::new()`, `f(array: 1)`) | the parser accepts semi-reserved words as identifiers and uses their text as the name | tokenized with `TOKEN_PARSE`; identifiers emitted literally |
 | `yield` vs `yield from` | plain-vs-composite scanner rules | only the plain `yield` rule is renamed; `yield from` stays literal |
 | `die` / `exit` (both `T_EXIT`) | one token type, two spellings | each spelling renamed by content |
 
