@@ -15,6 +15,15 @@ echo "========================================"
 echo "  Encrypted Execution PHP Container"
 echo "========================================"
 echo
+cat >&2 <<'DEPRECATION'
+************************************************************************
+* DEPRECATED: encrypted-php8.5-apache-debian (original Go scrambler).  *
+* Known dialect bugs (e.g. Foo::class, keyword-named members) are NOT  *
+* fixed here. Use ghcr.io/encrypted-execution/scrambled-php instead:   *
+*   https://github.com/encrypted-execution/php#quick-start             *
+************************************************************************
+DEPRECATION
+echo
 
 # Copy vanilla files to working directory
 echo "Copying application files from /vanilla-html to /var/www/html..."

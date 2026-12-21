@@ -249,5 +249,7 @@ VOLUME ["/vanilla-html"]
 WORKDIR /var/www/html
 EXPOSE 80
 
+LABEL org.opencontainers.image.description="DEPRECATED: use ghcr.io/encrypted-execution/scrambled-php. Original Go-scrambler PHP 8.5 + Apache image; known dialect bugs (e.g. ::class) are not fixed here." \
+      org.opencontainers.image.source="https://github.com/encrypted-execution/php"
 ENTRYPOINT ["docker-entrypoint.sh"]
 CMD ["apache2-foreground"]
