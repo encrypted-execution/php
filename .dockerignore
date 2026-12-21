@@ -1,0 +1,4 @@
+.git
+legacy
+**/target
+*.md

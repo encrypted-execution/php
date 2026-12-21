@@ -1,0 +1,93 @@
+name: Dialect validation
+
+# The scrambled dialect itself, for every image in the upstream-style layout:
+#   * toy programs: scrambled output byte-identical to vanilla, original source
+#     rejected, CLI injection control + rejection   (engine/tests/validate.sh)
+#   * regression corpus: minimized repros + torture tests  (difftest/cases.sh)
+#   * PHP's own language tests (Zend/tests, tests/lang, ext/tokenizer) at
+#     runtime and opcode level; every mismatch must be a listed by-design
+#     divergence                                         (difftest/zend-diff.sh)
+#   * drop-in over HTTP through Apache: OFF vs ON byte-identical, injection
+#     control/attack, default ON, mounted source isolation  (tests/dropin-test.sh)
+#
+# No path filter on PRs: "Toy validation (all factors, ...)" is a REQUIRED
+# check on main.
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'engine/**'
+      - '[0-9]*/**'
+      - '.github/workflows/engine-validation.yml'
+  pull_request:
+  workflow_dispatch:
+
+env:
+  VERSIONS: "8.5"
+
+jobs:
+  validate:
+    name: Toy validation (all factors, ${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 75
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build images (all factors, fresh random dialect each)
+        shell: bash
+        run: |
+          set -euo pipefail
+          for v in $VERSIONS; do
+            echo "::group::build $v/bookworm/apache"
+            time docker build -f "$v/bookworm/apache/Dockerfile" \
+              --build-arg SCRAMBLE_FACTORS=all \
+              --build-arg SCRAMBLE_SEED="ci-${{ github.run_id }}-${{ matrix.runner }}" \
+              -t "ee-php:$v-apache-ci" .
+            echo "::endgroup::"
+          done
+
+      - name: Toy programs (byte-identical output, original rejected, injection rejected)
+        shell: bash
+        run: |
+          set -euo pipefail
+          for v in $VERSIONS; do IMG="ee-php:$v-apache-ci" engine/tests/validate.sh; done
+
+      - name: Dialect regression corpus (vanilla vs scrambled, minimized repros + torture tests)
+        shell: bash
+        run: |
+          set -euo pipefail
+          for v in $VERSIONS; do
+            docker run --rm -v "$PWD/engine/difftest:/difftest:ro" "ee-php:$v-apache-ci" /difftest/cases.sh
+          done
+
+      - name: PHP language tests differential (Zend/tests, tests/lang, ext/tokenizer)
+        shell: bash   # -eo pipefail: the progress filter must not mask a failure
+        run: |
+          set -euo pipefail
+          for v in $VERSIONS; do
+            mkdir -p "$RUNNER_TEMP/zend-$v"
+            docker run --rm -v "$PWD/engine/difftest:/difftest:ro" -v "$RUNNER_TEMP/zend-$v:/results" \
+              "ee-php:$v-apache-ci" /difftest/zend-diff.sh 2>&1 | sed '/^  [0-9]*\/[0-9]*$/d'
+          done
+
+      - name: Drop-in HTTP test through Apache (success + injection control + injection rejected + default ON + isolation)
+        shell: bash
+        run: |
+          set -euo pipefail
+          for v in $VERSIONS; do IMG="ee-php:$v-apache-ci" engine/tests/dropin-test.sh; done
+
+      - name: Upload zend-diff results on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: zend-diff-${{ matrix.runner }}
+          path: ${{ runner.temp }}/zend-*
+          if-no-files-found: ignore

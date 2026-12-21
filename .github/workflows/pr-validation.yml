@@ -1,23 +1,32 @@
 name: PR Validation
+
+# Full Apache / HTTP / PEAR suite for every image in the upstream-style layout
+# (<version>/bookworm/apache), built natively on both architectures we publish.
+#
+# No path filter: "validate (ubuntu-latest)" and "validate (ubuntu-24.04-arm)"
+# are REQUIRED checks on main, and a path-filtered required check never
+# reports on unrelated PRs, blocking them forever.
 on:
-  # No path filter: this is a REQUIRED check on main, and a path-filtered
-  # required check never reports on unrelated PRs, blocking them forever.
   pull_request:
     branches:
       - main
+  workflow_dispatch:
+
+env:
+  # Version directories built and tested by this job (newest last). Adding a
+  # version here keeps the job (and required-check) names unchanged.
+  VERSIONS: "8.5"
 
 jobs:
   validate:
-    # Native build + full test suite on both architectures we publish
     strategy:
       fail-fast: false
       matrix:
         runner: [ubuntu-latest, ubuntu-24.04-arm]
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    timeout-minutes: 60
     permissions:
       contents: read
-      packages: write
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -25,30 +34,22 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Build Encrypted PHP Image
-        run: |
-          echo "Building encrypted PHP image for PR validation..."
-          docker build -t ghcr.io/encrypted-execution/encrypted-php8.5-apache-debian:pr-test -f Dockerfile ../../..
+      - name: Build images (fresh random dialect each)
         shell: bash
-        working-directory: ./8.5/bookworm/apache/
+        run: |
+          set -euo pipefail
+          for v in $VERSIONS; do
+            echo "::group::build $v/bookworm/apache"
+            time docker build -f "$v/bookworm/apache/Dockerfile" \
+              --build-arg SCRAMBLE_SEED="$(openssl rand -hex 16)" \
+              -t "ee-php:$v-apache-pr" .
+            echo "::endgroup::"
+          done
 
-      - name: Run Test Suite
-        timeout-minutes: 20
-        run: |
-          echo "Running test suite..."
-          ./test.sh pr-test
+      - name: Apache/HTTP/PEAR suite (OFF control, ON default, injection, PEAR/pecl, docker-php-ext-install, APACHE_DOCUMENT_ROOT, restart, fail-closed)
         shell: bash
-        working-directory: .
-
-      - name: Test Symbol Scrambling
-        if: success()
         run: |
-          if [ -f "Dockerfile.test-symbols" ]; then
-            echo "Testing symbol scrambling..."
-            docker build -t test-symbols:pr -f Dockerfile.test-symbols .
-            docker run --rm test-symbols:pr
-          else
-            echo "Symbol scrambling test not found, skipping"
-          fi
-        shell: bash
-        working-directory: .
+          set -euo pipefail
+          for v in $VERSIONS; do
+            IMG="ee-php:$v-apache-pr" engine/tests/apache-test.sh
+          done

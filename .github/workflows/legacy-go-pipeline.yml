@@ -1,0 +1,39 @@
+name: "Legacy: validate 8.5 Go-pipeline image (DEPRECATED)"
+
+# PR-time tests for the DEPRECATED legacy/go-pipeline image (the same suite
+# that gates its publish). Not a required check, so it may be path-filtered.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'legacy/go-pipeline/**'
+      - '.github/workflows/legacy-go-pipeline*.yml'
+  workflow_dispatch:
+
+jobs:
+  legacy:
+    name: legacy go-pipeline (${{ matrix.runner }})
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Build legacy image
+        shell: bash
+        working-directory: ./legacy/go-pipeline/8.5/bookworm/apache/
+        run: docker build -t ghcr.io/encrypted-execution/encrypted-php8.5-apache-debian:pr-test -f Dockerfile ../../..
+      - name: Legacy test suite (success + injection control + injection rejected + PEAR)
+        timeout-minutes: 20
+        shell: bash
+        working-directory: ./legacy/go-pipeline/
+        run: ./test.sh pr-test
+      - name: Legacy symbol scrambling test
+        shell: bash
+        working-directory: ./legacy/go-pipeline/
+        run: |
+          docker build -t test-symbols:pr -f Dockerfile.test-symbols .
+          docker run --rm test-symbols:pr

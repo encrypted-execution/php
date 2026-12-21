@@ -1,0 +1,12 @@
+WALLET:label
+200
+150 EUR 1 n
+Error: Cannot modify private(set) property Php85\Box::$n from global scope
+10
+epip-olleh
+18
+47
+10
+
+--- stderr ---
+--- exit 0

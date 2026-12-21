@@ -1,0 +1,14 @@
+# PHP language tests whose OUTPUT is nondeterministic with LOW entropy (small
+# random ranges, stack-depth limits), so vanilla-vs-scrambled output cannot be
+# compared and the automatic flaky detection (two vanilla runs) misses them
+# whenever both runs happen to agree. (Timestamp/timing-driven tests differ on
+# every run and are always caught automatically.) Excluded from the RUNTIME differential only; their opcode
+# dumps are still compared. Format: <case> <reason>. Not a by-design divergence.
+Zend/tests/type_coercion/float_to_int/non-rep-float-as-int-extra1.php	prints "1.0E+" . rand(40,42)
+Zend/tests/attributes/deprecated/class_constants/value_unknown_at_compile_time_001.php	random_int() picks which constant value is printed
+Zend/tests/attributes/deprecated/constants/value_unknown_at_compile_time_001.php	random_int() picks which constant value is printed
+Zend/tests/attributes/deprecated/message_004.php	random_int() reaches the printed deprecation message
+Zend/tests/anon/004.php	rand() values reach the output
+Zend/tests/type_coercion/settype/settype_array_nan_with_error_handler3.php	random_bytes() reaches the output
+Zend/tests/type_coercion/settype/settype_object_nan_with_error_handler3.php	random_bytes() reaches the output
+Zend/tests/gh18572.php	stack-depth limit: which comparison frame hits it depends on stack layout
