@@ -28,7 +28,9 @@ if ($argc >= 4 && $argv[1] === '--dir') {
     $it = new RecursiveIteratorIterator(
         new RecursiveDirectoryIterator($root, FilesystemIterator::SKIP_DOTS));
     foreach ($it as $fileInfo) {
-        if (!$fileInfo->isFile() || !in_array(strtolower($fileInfo->getExtension()), $exts, true)) {
+        // never through a symlink: it may point out of the tree (EE_APP_EXCLUDE
+        // links to the original, mounted source), which must stay untouched
+        if ($fileInfo->isLink() || !$fileInfo->isFile() || !in_array(strtolower($fileInfo->getExtension()), $exts, true)) {
             continue;
         }
         $path = $fileInfo->getPathname();

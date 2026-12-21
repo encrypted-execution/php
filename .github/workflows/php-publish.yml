@@ -1,10 +1,18 @@
 name: Publish php images
 
-# Publishes ghcr.io/encrypted-execution/php with upstream docker-library/php
-# style tags, from the upstream-style layout <version>/bookworm/apache:
+# Publishes ghcr.io/encrypted-execution/php with the same tags upstream
+# docker-library/php gives its apache variants (library/php in
+# docker-library/official-images), from the layout <version>/<suite>/apache:
 #
-#   <full>-apache-bookworm  <full>-apache  <minor>-apache-bookworm  <minor>-apache  <minor>
-#   (e.g. 8.5.14-apache-bookworm ... 8.5)   plus  <sha>-<minor>-apache  and  latest (newest minor)
+#   default suite (trixie, as upstream):
+#     <full>-apache-trixie  <minor>-apache-trixie  <full>-apache  <minor>-apache
+#     + <minor> and, for the newest minor here, latest   (upstream gives those
+#       two to its cli variant; this repository only has apache, and existing
+#       pulls of :8.5 / :latest keep working)
+#   other suites (bookworm): only suffixed tags, as upstream
+#     <full>-apache-bookworm  <minor>-apache-bookworm
+#   every variant: <sha>-<minor>-apache-<suite>; default suite also
+#     <sha>-<minor>-apache and (newest minor) <sha>
 #
 # Per architecture: native build (no emulation; PHP is compiled at build time)
 # with a fresh random dialect, the FULL test suite on the exact image, and only
@@ -16,8 +24,14 @@ name: Publish php images
 # getting a maintained image. Same mount (/var/www/html), port (80) and
 # SCRAMBLE_ON_START contract; its old `serve` command is accepted as an alias.
 #
-# A published image necessarily ships its dialect (token-map.json is in the
-# image). Users who need a private dialect build their own (README).
+# A published image necessarily ships its baked dialect (token-map.json is in
+# the image; it is only used with SCRAMBLE_DIALECT=baked). Containers build
+# their own dialect at first start by default.
+#
+# Downstream: after the default-suite index of the newest minor (8.5-apache)
+# is published, a repository_dispatch `php-base-updated` is sent to
+# encrypted-execution/wordpress (secret DOWNSTREAM_DISPATCH_TOKEN; skipped with
+# a notice when the secret is not set).
 on:
   push:
     branches:
@@ -25,6 +39,8 @@ on:
     paths:
       - '[0-9]*/**'
       - 'engine/**'
+      - 'Dockerfile.template'
+      - 'apply-templates.sh'
       - '.github/workflows/php-publish.yml'
   workflow_dispatch:
 
@@ -39,6 +55,8 @@ env:
   LEGACY_IMAGE: ghcr.io/encrypted-execution/scrambled-php
   # newest minor gets :latest and the scrambled-php transition alias
   LATEST: "8.5"
+  # suite that gets the unsuffixed tags (upstream's default Debian suite)
+  DEFAULT_SUITE: trixie
 
 jobs:
   build:
@@ -46,6 +64,7 @@ jobs:
       fail-fast: true
       matrix:
         version: ["8.5"]
+        suite: [trixie, bookworm]
         arch: [amd64, arm64]
         include:
           - arch: amd64
@@ -58,7 +77,7 @@ jobs:
       contents: read
       packages: write
     env:
-      LOCAL: ee-php:${{ matrix.version }}-apache-publish
+      LOCAL: ee-php:${{ matrix.version }}-apache-${{ matrix.suite }}-publish
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -66,10 +85,10 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@v3
 
-      - name: Build ${{ matrix.version }}/bookworm/apache (fresh random dialect)
+      - name: Build ${{ matrix.version }}/${{ matrix.suite }}/apache (fresh random dialect)
         shell: bash
         run: |
-          docker build -f "${{ matrix.version }}/bookworm/apache/Dockerfile" \
+          docker build -f "${{ matrix.version }}/${{ matrix.suite }}/apache/Dockerfile" \
             --build-arg SCRAMBLE_FACTORS=all \
             --build-arg SCRAMBLE_SEED="$(openssl rand -hex 16)" \
             -t "$LOCAL" .
@@ -81,6 +100,14 @@ jobs:
       - name: Per-container dialect suite
         shell: bash
         run: IMG="$LOCAL" engine/tests/per-container-test.sh
+
+      - name: Dialect secrecy suite
+        shell: bash
+        run: IMG="$LOCAL" engine/tests/secrecy-test.sh
+
+      - name: EE_APP_EXCLUDE suite
+        shell: bash
+        run: IMG="$LOCAL" engine/tests/app-exclude-test.sh
 
       - name: Drop-in HTTP test (success, injection control, injection rejected, default ON, isolation)
         shell: bash
@@ -111,7 +138,7 @@ jobs:
       - name: Push arch-specific tag
         shell: bash
         run: |
-          tag="$IMAGE:${{ github.sha }}-${{ matrix.version }}-apache-${{ matrix.arch }}"
+          tag="$IMAGE:${{ github.sha }}-${{ matrix.version }}-apache-${{ matrix.suite }}-${{ matrix.arch }}"
           docker tag "$LOCAL" "$tag"
           # Both arch jobs push concurrently; arch-independent layers (COPYed
           # scripts) can race on GHCR ("unknown blob" / "denied"). Pushes are
@@ -129,6 +156,7 @@ jobs:
     strategy:
       matrix:
         version: ["8.5"]
+        suite: [trixie, bookworm]
     permissions:
       contents: read
       packages: write
@@ -143,8 +171,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          v="${{ matrix.version }}"
-          src="$IMAGE:${{ github.sha }}-$v-apache"
+          v="${{ matrix.version }}"; suite="${{ matrix.suite }}"; sha="${{ github.sha }}"
+          src="$IMAGE:$sha-$v-apache-$suite"
           full=""
           for arch in amd64 arm64; do
             f="$(docker buildx imagetools inspect "$src-$arch" --format '{{json .Image.Config.Env}}' \
@@ -154,16 +182,50 @@ jobs:
             [ -z "$full" ] || [ "$full" = "$f" ] || { echo "::error::arches disagree: $full vs $f"; exit 1; }
             full="$f"
           done
-          tags=(
-            "$IMAGE:$full-apache-bookworm" "$IMAGE:$full-apache"
-            "$IMAGE:$v-apache-bookworm" "$IMAGE:$v-apache" "$IMAGE:$v"
-            "$IMAGE:${{ github.sha }}-$v-apache"
-          )
-          if [ "$v" = "$LATEST" ]; then
-            tags+=("$IMAGE:latest" "$IMAGE:${{ github.sha }}"
-                   "$LEGACY_IMAGE:latest" "$LEGACY_IMAGE:${{ github.sha }}")
+          tags=("$IMAGE:$full-apache-$suite" "$IMAGE:$v-apache-$suite" "$IMAGE:$sha-$v-apache-$suite")
+          if [ "$suite" = "$DEFAULT_SUITE" ]; then
+            tags+=("$IMAGE:$full-apache" "$IMAGE:$v-apache" "$IMAGE:$v" "$IMAGE:$sha-$v-apache")
+            if [ "$v" = "$LATEST" ]; then
+              tags+=("$IMAGE:latest" "$IMAGE:$sha"
+                     "$LEGACY_IMAGE:latest" "$LEGACY_IMAGE:$sha")
+            fi
           fi
           args=(); for t in "${tags[@]}"; do args+=(-t "$t"); done
           docker buildx imagetools create "${args[@]}" "$src-amd64" "$src-arm64"
           for t in "${tags[@]}"; do echo "published $t"; done
-          docker buildx imagetools inspect "$IMAGE:$v-apache"
+          docker buildx imagetools inspect "$IMAGE:$v-apache-$suite"
+
+  # Rebuild downstream images (encrypted-execution/wordpress builds FROM
+  # php:8.5-apache) once every variant is published.
+  notify-downstream:
+    needs: manifest
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: docker/setup-buildx-action@v3
+      - name: repository_dispatch php-base-updated -> encrypted-execution/wordpress
+        shell: bash
+        env:
+          DISPATCH_TOKEN: ${{ secrets.DOWNSTREAM_DISPATCH_TOKEN }}
+        run: |
+          set -euo pipefail
+          ref="$IMAGE:$LATEST-apache"
+          digest="$(docker buildx imagetools inspect "$ref" --format '{{json .Manifest}}' | jq -r .digest)"
+          case "$digest" in sha256:*) ;; *) echo "::error::cannot resolve $ref digest ('$digest')"; exit 1;; esac
+          echo "$ref = $digest"
+          if [ -z "${DISPATCH_TOKEN:-}" ]; then
+            echo "::notice::DOWNSTREAM_DISPATCH_TOKEN is not set; skipping the php-base-updated dispatch to encrypted-execution/wordpress"
+            exit 0
+          fi
+          jq -n --arg d "$digest" --arg r "$ref" --arg s "${{ github.sha }}" \
+            '{event_type: "php-base-updated", client_payload: {digest: $d, image: $r, sha: $s}}' > "$RUNNER_TEMP/dispatch.json"
+          code="$(curl -sS -o "$RUNNER_TEMP/dispatch.out" -w '%{http_code}' -X POST \
+            -H "Authorization: Bearer $DISPATCH_TOKEN" -H "Accept: application/vnd.github+json" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            https://api.github.com/repos/encrypted-execution/wordpress/dispatches \
+            --data @"$RUNNER_TEMP/dispatch.json")"
+          if [ "$code" != 204 ]; then
+            echo "::error::repository_dispatch failed: HTTP $code $(cat "$RUNNER_TEMP/dispatch.out")"; exit 1
+          fi
+          echo "dispatched php-base-updated ($digest) to encrypted-execution/wordpress"
