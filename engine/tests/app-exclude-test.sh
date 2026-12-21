@@ -89,9 +89,10 @@ for bad in /etc ../etc 'data/../..' '.'; do
     start "$name" $((P+3)) -e EE_APP_EXCLUDE="$bad" -v "$APP:/var/www/html:ro" "$IMG"
     for _ in $(seq 1 120); do [ "$(docker inspect -f '{{.State.Running}}' "$CNAME_PREFIX$name")" = false ] && break; sleep 0.5; done
     st="$(docker inspect -f '{{.State.Running}} {{.State.ExitCode}}' "$CNAME_PREFIX$name")"
-    if [ "$st" = "false 1" ] && logs "$name" | grep -q 'must be a plain relative path'; then
+    lg="$(logs "$name")"   # captured first: `cmd | grep -q` under pipefail can misreport a match
+    if [ "$st" = "false 1" ] && grep -q 'must be a plain relative path' <<<"$lg"; then
         pass "EE_APP_EXCLUDE='$bad' refused, container stopped"
-    else fail "EE_APP_EXCLUDE='$bad': state=$st $(logs "$name" | grep -m2 -E 'FATAL|EXCLUDE')"; fi
+    else fail "EE_APP_EXCLUDE='$bad': state=$st $(grep -m2 -E 'FATAL|EXCLUDE' <<<"$lg")"; fi
     docker rm -f "$CNAME_PREFIX$name" >/dev/null
 done
 rm -rf "$WAPP"
