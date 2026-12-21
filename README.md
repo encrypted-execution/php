@@ -71,14 +71,16 @@ docker rm -f ee-demo
 
 | Tags | PHP | Variant | Dockerfile |
 |---|---|---|---|
-| `8.5.14-apache-trixie`, `8.5-apache-trixie`, `8.5.14-apache`, `8.5-apache`, `8.5`, `latest` | 8.5 | Apache (mod_php), Debian trixie | [`8.5/trixie/apache/Dockerfile`](8.5/trixie/apache/Dockerfile) |
+| `8.5.14-apache-trixie`, `8.5-apache-trixie`, `8.5.14-apache`, `8.5-apache`, `8.5`\*, `latest`\* | 8.5 | Apache (mod_php), Debian trixie | [`8.5/trixie/apache/Dockerfile`](8.5/trixie/apache/Dockerfile) |
 | `8.5.14-apache-bookworm`, `8.5-apache-bookworm` | 8.5 | Apache (mod_php), Debian bookworm | [`8.5/bookworm/apache/Dockerfile`](8.5/bookworm/apache/Dockerfile) |
+
+\* **Differs from upstream:** upstream's `php:8.5` and `php:latest` are its CLI
+image (and `latest` is the newest minor, 8.6). This repository builds only the
+Apache variant, so here `8.5` and `latest` point at `8.5-apache` (trixie).
 
 The apache tags are exactly upstream's (`library/php` in
 docker-library/official-images): `php:8.5-apache` is Debian trixie, and
-bookworm only has `-bookworm` tags. `8.5` and `latest` are extras of this
-repository (upstream gives them to its CLI variant; only Apache is built here),
-and point at `8.5-apache`. The full-version tags (`8.5.14-...`) follow the
+bookworm only has `-bookworm` tags. The full-version tags (`8.5.14-...`) follow the
 upstream release the image was built from. Every publish also pushes immutable
 `<git-sha>-8.5-apache-<suite>` tags, `<git-sha>-8.5-apache` and `<git-sha>`
 (trixie). The dialect baked into each published image is random per publish,
