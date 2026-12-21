@@ -10,7 +10,16 @@
 set -uo pipefail
 . "$(dirname "$0")/lib.sh"
 TOY="$ENGINE_DIR/toy"
-run() { docker run --rm -v "$TOY:/toy:ro" "$IMG" "$@" 2>&1 | grep -v '^\[encrypted-execution\]'; }
+# One container for every check: the entrypoint sets up its dialect (per
+# container by default) once, then each check runs in it with docker exec.
+start val "$PORT_BASE" -v "$TOY:/toy:ro" "$IMG" sleep infinity
+for _ in $(seq 1 240); do
+    # the entrypoint's last log line in scrambled mode: setup complete
+    docker logs "${CNAME_PREFIX}val" 2>&1 | grep -q 'Apache document root' && break
+    [ "$(docker inspect -f '{{.State.Running}}' "${CNAME_PREFIX}val")" = true ] || { docker logs "${CNAME_PREFIX}val"; exit 1; }
+    sleep 0.5
+done
+run() { docker exec -i "${CNAME_PREFIX}val" "$@" 2>&1; }
 
 echo "== token map sample =="
 run sh -c 'head -c 400 /var/lib/encrypted-execution/token-map.json; echo'
@@ -32,8 +41,8 @@ for f in "$TOY"/*.php; do
     fi
 done
 
-inj_vanilla="$(printf '%s' "$PAYLOAD" | docker run -i --rm "$IMG" sh -c 'cat > /tmp/evil.php; php.vanilla /tmp/evil.php' 2>&1)"
-inj_scrambled="$(printf '%s' "$PAYLOAD" | docker run -i --rm "$IMG" sh -c 'cat > /tmp/evil.php; php /tmp/evil.php' 2>&1)"
+inj_vanilla="$(printf '%s' "$PAYLOAD" | run sh -c 'cat > /tmp/evil.php; php.vanilla /tmp/evil.php')"
+inj_scrambled="$(printf '%s' "$PAYLOAD" | run sh -c 'cat > /tmp/evil.php; php /tmp/evil.php')"
 if grep -q "$MARKER" <<<"$inj_vanilla"; then pass "control: injected payload executes under vanilla php"
 else fail "control: payload did not execute under vanilla php: $inj_vanilla"; fi
 if grep -q "$MARKER" <<<"$inj_scrambled"; then fail "INJECTION EXECUTED under scrambled php"

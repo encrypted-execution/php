@@ -14,9 +14,9 @@ boundary.
 ## Layout
 - `scrambler/`   — Rust tool: picks the dialect, patches the Zend scanner (and `zend_API.c`, below), emits `token-map.json`. `--strict` (used by the images) fails on any patch site it cannot find, so a PHP version whose sources moved never yields a partial dialect.
 - `transformer/` — PHP tool: rewrites application source into the dialect using PHP's own tokenizer (run by the vanilla CLI).
-- `scripts/ee-build-dialect.sh` — resets the patched sources, runs the scrambler, regenerates the scanner, incremental `make`, installs `php.scrambled` + `libphp.so.scrambled` (refuses to install an interpreter that still accepts vanilla PHP).
-- `scripts/docker-ee-entrypoint.sh` — the images' entrypoint: swaps in the scrambled interpreter, self-checks it (fail closed), transforms `/usr/local/lib/php` (PEAR/pecl) and a deep copy of the app, points Apache at the copy.
-- `tests/`       — image tests: `apache-test.sh` (Apache/HTTP/PEAR suite), `dropin-test.sh` (HTTP vanilla-vs-scrambled + injection), `validate.sh` (toy programs).
+- `scripts/ee-build-dialect.sh` — resets the patched sources, runs the scrambler, regenerates the scanner, recompiles only the scanner, `zend_API` and tokenizer objects (in parallel; `--scanner-opt O1` for the per-container rebuild) and relinks only the CLI and `libphp.so`, installs `php.scrambled` + `libphp.so.scrambled` + the token map (refuses to install an interpreter that still accepts vanilla PHP). Used at image build time (baked dialect) and by the entrypoint at each container's first start (per-container dialect).
+- `scripts/docker-ee-entrypoint.sh` — the images' entrypoint: builds the container's own dialect on first start (default; `SCRAMBLE_DIALECT=baked` skips it), swaps in the scrambled interpreter, self-checks it (fail closed), transforms `/usr/local/lib/php` (PEAR/pecl) and a deep copy of the app, points Apache at the copy.
+- `tests/`       — image tests: `apache-test.sh` (Apache/HTTP/PEAR suite), `per-container-test.sh` (two containers, two dialects, cross-dialect rejection), `dropin-test.sh` (HTTP vanilla-vs-scrambled + injection), `validate.sh` (toy programs).
 - `difftest/`    — differential tests against vanilla PHP (below).
 - `toy/`         — validation programs and demo apps.
 

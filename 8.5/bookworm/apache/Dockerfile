@@ -89,8 +89,12 @@ LABEL org.opencontainers.image.source="https://github.com/encrypted-execution/ph
       org.opencontainers.image.description="Drop-in php:8.5-apache with a private scrambled PHP dialect: injected vanilla PHP does not parse" \
       org.opencontainers.image.licenses="PHP-3.01 AND Apache-2.0"
 
-# Secure default: scrambling ON. SCRAMBLE_ON_START=false only to debug.
-ENV SCRAMBLE_ON_START=true
+# Secure defaults: scrambling ON, and a fresh dialect for every container
+# (generated and compiled at its first start from the build tree above).
+# SCRAMBLE_DIALECT=baked uses the dialect built here, for a fast start;
+# SCRAMBLE_ON_START=false only to debug.
+ENV SCRAMBLE_ON_START=true \
+    SCRAMBLE_DIALECT=per-container
 WORKDIR /var/www/html
 EXPOSE 80
 ENTRYPOINT ["docker-ee-entrypoint"]

@@ -134,11 +134,13 @@ rm -rf "$DCTX" "$DAPP" /tmp/d.$$
 
 # ---------------------------------------------------------------------------
 echo; echo "== [4] fail closed: token map that does not match the interpreter =="
+# (these mount files over the baked snapshots, so they pin the baked dialect;
+#  a failing per-container rebuild is covered by per-container-test.sh)
 BAD="$(mktemp -d)"
 docker run --rm "$IMG" sh -c 'cat /var/lib/encrypted-execution/token-map.json' 2>/dev/null \
   | grep -v '^\[encrypted-execution\]' | sed 's/"echo": "[^"]*"/"echo": "notthedialect1"/' > "$BAD/token-map.json"
 chmod a+r "$BAD/token-map.json"
-start t4 $((P+3)) -v "$BAD/token-map.json:/var/lib/encrypted-execution/token-map.json:ro" "$IMG"
+start t4 $((P+3)) -e SCRAMBLE_DIALECT=baked -v "$BAD/token-map.json:/var/lib/encrypted-execution/token-map.json:ro" "$IMG"
 for _ in $(seq 1 60); do [ "$(docker inspect -f '{{.State.Running}}' "${CNAME_PREFIX}t4")" = false ] && break; sleep 0.5; done
 st="$(docker inspect -f '{{.State.Running}} {{.State.ExitCode}}' "${CNAME_PREFIX}t4")"
 check "mismatched dialect: container exits non-zero before serving ($st)" sh -c "[ '$st' != 'true 0' ] && [ '${st#* }' != 0 ] && ! curl -s -o /dev/null http://127.0.0.1:$((P+3))/"
@@ -154,7 +156,7 @@ docker cp "${CNAME_PREFIX}t4src:/usr/lib/apache2/modules/libphp.so.vanilla" "$VA
 docker rm -f "${CNAME_PREFIX}t4src" >/dev/null
 chmod -R a+rX "$VAN"
 fail_closed() { # label mount-src mount-dst expected-log
-    start t4b $((P+3)) -v "$2:$3:ro" -v "$APP:/var/www/html:ro" "$IMG"
+    start t4b $((P+3)) -e SCRAMBLE_DIALECT=baked -v "$2:$3:ro" -v "$APP:/var/www/html:ro" "$IMG"
     for _ in $(seq 1 60); do [ "$(docker inspect -f '{{.State.Running}}' "${CNAME_PREFIX}t4b")" = false ] && break; sleep 0.5; done
     local st lg
     st="$(docker inspect -f '{{.State.Running}} {{.State.ExitCode}}' "${CNAME_PREFIX}t4b")"

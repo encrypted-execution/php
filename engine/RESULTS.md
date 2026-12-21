@@ -125,3 +125,32 @@ unchanged from 8.3, 43 were 8.3 entries whose test moved into a subdirectory
 strings. Categories: eval 95, tokenizer 36, halt-offset 9, zend.multibyte 4,
 highlight-strip 3, memory-accounting 3, runtime-generated-file 3,
 short_open_tag 2, stream-wrapper-source 2.
+
+## Per-container dialect (PHP 8.5, `SCRAMBLE_DIALECT=per-container`)
+
+Each container builds its own dialect at first start with
+`ee-build-dialect --scanner-opt O1`. Measured on arm64 (Docker Desktop, Apple
+silicon), 2026-12-21:
+
+| Step | Time |
+|---|---|
+| scrambler + re2c | < 0.1 s |
+| scanner object, `-O2` (PHP's flags) | 6.2 s |
+| scanner object, `-O1` (per-container) | 2.7 s |
+| `zend_API` + `tokenizer` objects (parallel with the scanner) | 2.6 s |
+| link CLI + `libphp.so` | ~0.9 s |
+| whole rebuild (`per-container dialect built in`) | 4.9-5.3 s (4+ CPUs), 5.4 s (2), 9.7 s (1) |
+| container start -> first HTTP 200, first start | 5.5-6.0 s |
+| `docker restart` -> first HTTP 200 (dialect reused) | 1.8-1.9 s |
+| minimum memory for the rebuild | 384 MB works; 256 MB OOM-kills the compiler and the container stops (fail closed) |
+
+`-O1` vs `-O2` for the scanner: `php_strip_whitespace()` (scanner-bound) over
+27,195 transformed files / 10.8 MB took 0.19 s at -O1 vs 0.22-0.43 s at -O2 (3
+runs each): no measurable lexing cost. Skipping the default `make` target also
+saves ~1.9 s (it rebuilt `phar.phar` by running the new scrambled CLI on
+vanilla build scripts, failing harmlessly).
+
+`tests/per-container-test.sh`: 25 passed, 0 failed (two containers: 124/124
+lexemes differ; each one's payload runs in it and is rejected by the other).
+All other suites (apache-test 36, dropin 8, validate 8, cases 34, zend-diff
+clean) pass with per-container as the default, i.e. on `-O1`-scanner builds.

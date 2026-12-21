@@ -53,3 +53,12 @@ jobs:
           for v in $VERSIONS; do
             IMG="ee-php:$v-apache-pr" engine/tests/apache-test.sh
           done
+
+      - name: Per-container dialect (A and B differ, cross-dialect payload rejected, restart, PEAR, SCRAMBLE_SEED, fail-closed rebuild; prints timings)
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "nproc: $(nproc)"
+          for v in $VERSIONS; do
+            IMG="ee-php:$v-apache-pr" engine/tests/per-container-test.sh
+          done

@@ -4,10 +4,18 @@
 # The image at rest is an ordinary php:<version>-apache image: /usr/local/bin/php
 # and Apache's libphp.so are the vanilla upstream builds, so derived images can
 # `RUN docker-php-ext-install ...`, `pecl install ...`, `composer install` as
-# usual. The scrambled interpreter (built into this image with a private
-# dialect) is installed by THIS entrypoint, before anything else runs.
+# usual. The scrambled interpreter is installed by THIS entrypoint, before
+# anything else runs.
 #
 #   SCRAMBLE_ON_START unset / true (default)
+#     0. SCRAMBLE_DIALECT=per-container (default): on the container's FIRST
+#        start, generate a fresh dialect (random, or SCRAMBLE_SEED if set) and
+#        rebuild the scrambled CLI + Apache module from the build tree kept in
+#        the image (ee-build-dialect, ~5-15 s). Restarts of the same container
+#        reuse it; a new container gets a new one. If the rebuild fails the
+#        container stops (it never falls back to the baked or vanilla build).
+#        SCRAMBLE_DIALECT=baked: use the dialect built into the image (fast
+#        start; every container of this image shares it).
 #     1. install the scrambled CLI + Apache module; self-check that the live
 #        interpreter rejects vanilla PHP (fail closed)
 #     2. rebuild /usr/local/lib/php (PEAR, pecl) as a transformed copy of its
@@ -78,7 +86,31 @@ fi
 
 if ! is_off "${SCRAMBLE_ON_START:-true}"; then
     log "scrambling ENABLED"
+    # 0. which dialect: a fresh one per container (default) or the baked one
+    case "${SCRAMBLE_DIALECT:-per-container}" in
+        per-container)
+            marker="$STATE/per-container-dialect"
+            if [ -f "$marker" ]; then
+                log "per-container dialect: reusing this container's dialect (generated $(cat "$marker"))"
+            else
+                log "per-container dialect: generating a fresh dialect and rebuilding the interpreter ..."
+                t0=$EPOCHREALTIME
+                rm -f "$STATE/per-container-dialect.pending"
+                ee-build-dialect --factors "${SCRAMBLE_FACTORS:-all}" --scanner-opt "${EE_SCANNER_OPT:-O1}" \
+                    ${SCRAMBLE_SEED:+--seed "$SCRAMBLE_SEED"} 2>&1 | sed 's/^/[encrypted-execution]   build: /' >&2 \
+                    || die "per-container dialect build failed"
+                secs="$(awk -v a="$t0" -v b="$EPOCHREALTIME" 'BEGIN { printf "%.1f", b - a }')"
+                # the marker is written only after the self-check below passes
+                echo "$(date -u +%Y-%m-%dT%H:%M:%SZ) in ${secs}s" > "$STATE/per-container-dialect.pending"
+                log "per-container dialect built in ${secs}s"
+            fi;;
+        baked)
+            log "baked dialect (SCRAMBLE_DIALECT=baked): shared by every container of this image";;
+        *)
+            die "SCRAMBLE_DIALECT must be per-container or baked, not '${SCRAMBLE_DIALECT}'";;
+    esac
     [ -s "$TOKEN_MAP" ] || die "token map $TOKEN_MAP missing"
+    log "dialect fingerprint: $(sha256sum "$TOKEN_MAP" | cut -c1-16)"
 
     # 1. scrambled interpreter, then prove it is live and rejects vanilla PHP
     activate "$BINDIR/php.scrambled" "$BINDIR/php"
@@ -132,6 +164,9 @@ if ! is_off "${SCRAMBLE_ON_START:-true}"; then
             || die "$bin was not built for the dialect in $TOKEN_MAP"
     done
     log "scrambled interpreter active (CLI + Apache module): vanilla PHP rejected, dialect verified"
+    if [ -f "$STATE/per-container-dialect.pending" ]; then
+        mv -f "$STATE/per-container-dialect.pending" "$STATE/per-container-dialect"
+    fi
 
     # 2. PHP library tree (PEAR / pecl) in the dialect
     refresh_phplib 1
