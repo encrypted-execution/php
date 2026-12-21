@@ -99,12 +99,24 @@ Details, the factor list, and test results: [`scrambled-php/README.md`](scramble
 transformer run a full scrambled WordPress 6.7 under Apache: see
 [`encrypted-execution/wordpress`](https://github.com/encrypted-execution/wordpress).
 
-## PHP 8.5 + Apache image (original pipeline; scrambling is opt-in)
+## PHP 8.5 + Apache image (DEPRECATED: use `scrambled-php` above)
+
+> **Deprecated.** This image uses the original Go scrambler, which scrambles only
+> keywords and one symbol. It is kept published and tested for existing users,
+> but it receives no new dialect fixes. Differential testing against PHP's own
+> language test suite found bugs here that are fixed in `scrambled-php`:
+>
+> - `Foo::class` / `static::class` / `$x::class` fail ("Undefined constant"),
+>   which breaks most modern frameworks
+> - keyword-named members and arguments break: `$x->class`, `$obj->list()`,
+>   keyword-named class constants, `f(class: ...)`
+> - `"$a[list]"` in a string silently reads a different array key
+>
+> New deployments should use `ghcr.io/encrypted-execution/scrambled-php`.
 
 `ghcr.io/encrypted-execution/encrypted-php8.5-apache-debian` is the earlier
 Encrypted Execution image: PHP 8.5 with Apache on Debian Bookworm, published for
-`linux/amd64` and `linux/arm64`. It uses the original Go scrambler and differs
-from the image above:
+`linux/amd64` and `linux/arm64`. It differs from the image above:
 
 - **Scrambling is OFF unless you set `SCRAMBLE_ON_START=true`.** Without it the
   container runs **vanilla PHP with no injection protection**.
