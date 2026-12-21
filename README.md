@@ -8,7 +8,8 @@ A fork of the official [Docker `php` image](https://github.com/docker-library/ph
 that shows how [Encrypted Execution](https://encrypted-execution.com) applies to
 PHP: a drop-in `php:<version>-apache` image whose interpreter only understands a
 **private dialect of PHP**. Keywords (72), operators (35), symbols (16, including
-`{ } ( ) ; ,`) and the close tag are all renamed. On start, the container
+`{ } ( ) ; ,`) and the close tag are all renamed, and **every container generates
+its own dialect** when it first starts. On start, the container
 deep-copies your app, rewrites every `.php` file into that dialect, and serves
 the copy with Apache. Your code needs no changes, and your mounted files are
 never modified. **Vanilla PHP that an attacker drops onto the server does not
@@ -38,7 +39,9 @@ until curl -fsS http://localhost:8080/; do sleep 1; done
 # Hello, world! (PHP 8.5.14)
 ```
 
-Images are published for `linux/amd64` and `linux/arm64`.
+The first start takes a few seconds longer than upstream: the container
+generates its own dialect and compiles it into the interpreter (about 5-10 s,
+see below). Images are published for `linux/amd64` and `linux/arm64`.
 
 ## See the defense work
 
@@ -73,7 +76,55 @@ docker rm -f ee-demo
 The full-version tags (`8.5.14-...`) follow the upstream `php:8.5-apache-bookworm`
 release the image was built from. Every publish also pushes immutable
 `<git-sha>-8.5-apache` tags (plus `-amd64` / `-arm64`) and `<git-sha>` for the
-newest version. Each publish uses a fresh random dialect.
+newest version. The dialect baked into each published image is random per
+publish, but by default no container uses it (next section).
+
+## A new dialect for every container
+
+By default (`SCRAMBLE_DIALECT=per-container`) every container picks a fresh
+random dialect on its first start and rebuilds the scrambled CLI and Apache
+module for it, incrementally, from the PHP build tree kept in the image. So
+pulling the public image does not reveal the dialect your container runs, and
+code written for one container is rejected by every other one:
+
+```bash
+docker run -d --name ee-a -p 8081:80 ghcr.io/encrypted-execution/php:8.5-apache
+docker run -d --name ee-b -p 8082:80 ghcr.io/encrypted-execution/php:8.5-apache
+until curl -s -o /dev/null http://localhost:8081/ && curl -s -o /dev/null http://localhost:8082/; do sleep 1; done
+docker logs ee-a 2>&1 | grep -E 'built in|fingerprint'
+# [encrypted-execution] per-container dialect built in 5.3s
+# [encrypted-execution] dialect fingerprint: f454dbf0cbc785a9
+docker logs ee-b 2>&1 | grep fingerprint
+# [encrypted-execution] dialect fingerprint: 78b5716134cb6b5f   <- a different dialect
+
+# a payload written in A's dialect runs in A and is rejected by B
+printf '%s\n' '<?php echo "pw" . "ned";' | docker exec -i ee-a sh -c 'cat > /tmp/p.php &&
+  php.vanilla /usr/local/bin/ee-transform.php /tmp/p.php /tmp/a.php /var/lib/encrypted-execution/token-map.json >/dev/null &&
+  cp /tmp/a.php /var/www/scrambled/a.php && cat /tmp/a.php' > a.php
+curl -s http://localhost:8081/a.php        # pwned
+docker exec -i ee-b sh -c 'cat > /var/www/scrambled/a.php' < a.php
+curl -s http://localhost:8082/a.php        # <b>Parse error</b>: ...
+docker rm -f ee-a ee-b; rm -f a.php
+```
+
+* **Time:** the rebuild (scrambler, re2c, recompiling 3 objects, relinking
+  the CLI and `libphp.so`) took ~5 s with 4 CPUs and ~10 s with 1 CPU on arm64.
+  It runs once per container: `docker restart` keeps the container's dialect and
+  starts in ~2 s. A new container gets a new dialect.
+* **Memory:** the rebuild needs about 384 MB; with less, the compiler is
+  OOM-killed and the container stops (fail closed).
+* **Fail closed:** if the rebuild fails for any reason the container exits; it
+  never falls back to the baked or the vanilla interpreter.
+* **PEAR / pecl:** `/usr/local/lib/php` is transformed into each container's
+  own dialect at start (from a pristine copy taken at the container's first
+  start), so `pear` and `pecl` keep working in every container.
+* **Replicas:** containers that should accept the same code (e.g. behind a load
+  balancer sharing a volume of generated files) can set the same
+  `SCRAMBLE_SEED=<secret>`: they build the same dialect.
+* **Fast start:** `SCRAMBLE_DIALECT=baked` skips the rebuild and uses the
+  dialect baked into the image (shared by every container of that image; build
+  your own image to keep it private, below). Useful for short-lived CLI runs
+  such as `docker run --rm ... php script.php`.
 
 ## Use it like the official image
 
@@ -94,6 +145,8 @@ COPY . /var/www/html/
 
 What the entrypoint does on every start (scrambling on):
 
+0. on the container's first start, generates its dialect and rebuilds the
+   interpreter (previous section);
 1. installs the scrambled CLI and Apache module, then checks that the live
    interpreter rejects vanilla PHP and runs code in its dialect; if not, the
    container exits instead of serving (fail closed);
@@ -110,10 +163,10 @@ Then it runs upstream's `docker-php-entrypoint` with your command
 
 ## Build your own with a private seed
 
-A published image necessarily ships its dialect: anyone can pull it and read
-its token map, so it stops generic, automated payloads but not an attacker who
-targets that public image specifically. For a dialect nobody else has, build
-your own image and keep it in a private registry:
+The published image ships a baked dialect that anyone can read; it is only
+used with `SCRAMBLE_DIALECT=baked`. If you want the fast baked start AND a
+dialect nobody else has, build your own image and keep it in a private
+registry:
 
 ```bash
 git clone https://github.com/encrypted-execution/php.git
@@ -137,8 +190,11 @@ with a new seed whenever you want to rotate the dialect.
 | `SCRAMBLE_ON_START` | `true` | `false` serves `/var/www/html` with the **vanilla** interpreter and **no injection protection** (debugging only; the container logs a loud warning). Any value other than `false`/`0`/`no`/`off` keeps scrambling on. |
 | `APP_ROOT` | `/var/www/html` | Source tree to deep-copy and transform |
 | `SCRAMBLED_ROOT` | `/var/www/scrambled` | Where the transformed copy is served from |
-| `--build-arg SCRAMBLE_SEED` | random | Seed for the build's dialect (keep it private) |
-| `--build-arg SCRAMBLE_FACTORS` | `all` | `keywords,operators,symbols,syntax` or `all` |
+| `SCRAMBLE_DIALECT` | `per-container` | `per-container`: fresh dialect built at the container's first start. `baked`: the image's dialect, no rebuild |
+| `SCRAMBLE_SEED` | random | Seed for the per-container dialect (same seed, same dialect; keep it secret) |
+| `SCRAMBLE_FACTORS` | `all` | Factors of the per-container dialect: `keywords,operators,symbols,syntax` or `all` |
+| `--build-arg SCRAMBLE_SEED` | random | Seed for the image's baked dialect (keep it private) |
+| `--build-arg SCRAMBLE_FACTORS` | `all` | Factors of the baked dialect |
 
 ## Limitations
 
@@ -150,7 +206,8 @@ that produces PHP source at runtime is vanilla, so it is rejected:
   panel, `var_export` caches, generated templates. Put them in `/var/www/html`
   at build time, or restart the container so they are transformed;
 * `pear install` / `pecl install` / `docker-php-ext-*` inside a running,
-  scrambled container (run them in a `RUN` step instead);
+  scrambled container (run them in a `RUN` step instead, so they are part of
+  the pristine copy each container transforms);
 * code that includes absolute paths under `/var/www/html` loads the vanilla
   files (use paths relative to `__DIR__`);
 * code that tokenizes or highlights its own source (`token_get_all()`,
@@ -171,6 +228,12 @@ Every PR builds every image natively on amd64 and arm64 and runs:
   mount untouched, all still true after `docker restart`); a derived image with
   `docker-php-ext-install` and `APACHE_DOCUMENT_ROOT`; a dialect/interpreter
   mismatch stops the container before Apache starts;
+* `engine/tests/per-container-test.sh`: two containers of one image get
+  different dialects (token maps, transformed app and PEAR) and both work; a
+  payload transformed for one runs there and is rejected by the other, both
+  ways; `docker restart` keeps the dialect; read-only mount untouched; same
+  `SCRAMBLE_SEED`, same dialect; `baked` mode; a failing rebuild stops the
+  container; prints the rebuild and start times;
 * `engine/tests/dropin-test.sh`: the same app scrambled vs not, byte-identical over HTTP;
 * `engine/tests/validate.sh`: toy programs byte-identical, original source rejected;
 * `engine/difftest/cases.sh`: dialect regression corpus;

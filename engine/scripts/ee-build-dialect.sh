@@ -3,15 +3,23 @@
 # that speaks it (CLI + Apache module), from the vanilla build tree kept in
 # the image.
 #
-#   ee-build-dialect [--seed SEED] [--factors LIST]
+#   ee-build-dialect [--seed SEED] [--factors LIST] [--scanner-opt LEVEL]
+#
+# --scanner-opt (or EE_SCANNER_OPT), e.g. O1: optimization level for the
+# re2c-generated scanner object only, the critical path of the rebuild
+# (PHP 8.5, arm64: -O2 6.2 s, -O1 2.7 s; lexing speed measured equal). The
+# image build keeps PHP's own flags; the per-container rebuild at container
+# start uses O1. Every other object keeps the official flags.
 #
 # Steps (all-or-nothing; any failure exits non-zero and installs nothing):
 #   1. reset the patched sources (scanner, zend_API.c) to their pristine copies
 #   2. php-scrambler --strict: pick the dialect, patch the sources, write the
 #      token map (strict: a missing patch site is fatal, never a partial dialect)
 #   3. regenerate the scanner with PHP's own re2c invocation
-#   4. incremental make: only the scanner and zend_API objects recompile, then
-#      the CLI and libphp.so relink
+#   4. incremental make: only the scanner, zend_API and tokenizer objects
+#      recompile (in parallel), then only the CLI and libphp.so relink (the
+#      default target would also rebuild phar.phar by running the NEW,
+#      scrambled CLI on vanilla build scripts)
 #   5. install php.scrambled, libphp.so.scrambled and the token map, each via
 #      a temp file + rename, so a half-written binary is never visible
 set -euo pipefail
@@ -22,11 +30,13 @@ MODDIR="${EE_APACHE_MODDIR:-/usr/lib/apache2/modules}"
 BINDIR="${EE_BINDIR:-/usr/local/bin}"
 FACTORS="${SCRAMBLE_FACTORS:-all}"
 SEED="${SCRAMBLE_SEED:-}"
+OPT="${EE_SCANNER_OPT:-}"
 
 while [ $# -gt 0 ]; do
     case "$1" in
         --seed) SEED="$2"; shift 2;;
         --factors) FACTORS="$2"; shift 2;;
+        --scanner-opt) OPT="$2"; shift 2;;
         *) echo "ee-build-dialect: unknown argument $1" >&2; exit 2;;
     esac
 done
@@ -44,7 +54,17 @@ php-scrambler --strict --php-src "$SRC" --factors "$FACTORS" \
 
 re2c --no-generation-date --case-inverted -cbdFt Zend/zend_language_scanner_defs.h \
     -oZend/zend_language_scanner.c Zend/zend_language_scanner.l
-make -j"$(nproc)" >/dev/null
+log="$(mktemp)"
+trap 'rm -f "$tmpmap" "$log"' EXIT
+build() { # make args...: quiet unless it fails
+    if ! make -j"$(nproc)" "$@" >>"$log" 2>&1; then
+        echo "ee-build-dialect: make $* failed:" >&2; tail -40 "$log" >&2; return 1
+    fi
+}
+build Zend/zend_language_scanner.lo ${OPT:+EXTRA_CFLAGS=-"$OPT"} & scanner=$!
+build Zend/zend_API.lo ext/tokenizer/tokenizer.lo & others=$!
+wait "$scanner"; wait "$others"
+build sapi/cli/php libphp.la
 
 # Sanity: the freshly built CLI must REJECT vanilla PHP. If it does not, the
 # dialect did not take and we refuse to install it.

@@ -28,6 +28,12 @@ on:
       - '.github/workflows/php-publish.yml'
   workflow_dispatch:
 
+# One publish run per workflow per commit at a time: a second run for the same
+# commit (re-run, duplicate trigger) waits instead of racing on the same tags.
+concurrency:
+  group: publish-${{ github.workflow }}-${{ github.sha }}
+  cancel-in-progress: false
+
 env:
   IMAGE: ghcr.io/encrypted-execution/php
   LEGACY_IMAGE: ghcr.io/encrypted-execution/scrambled-php
@@ -71,6 +77,10 @@ jobs:
       - name: Apache/HTTP/PEAR suite
         shell: bash
         run: IMG="$LOCAL" engine/tests/apache-test.sh
+
+      - name: Per-container dialect suite
+        shell: bash
+        run: IMG="$LOCAL" engine/tests/per-container-test.sh
 
       - name: Drop-in HTTP test (success, injection control, injection rejected, default ON, isolation)
         shell: bash
