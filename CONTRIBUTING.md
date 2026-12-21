@@ -1,15 +1,48 @@
 # Contributing to this repository
 
-1. Don't edit the Dockerfiles directly. They are generated using templates.
-2. Make any changes to the `*.template` files in the root of the repository.
-3. Make sure you've checked the [Requirements](#requirements) below.
-4. Run the `./apply-templates.sh` script after making your changes.
-5. Once complete, (review and) commit all changes to the templates and Dockerfiles.
+Unlike upstream docker-library/php, the Dockerfiles here are written by hand
+(there are no templates). The layout mirrors upstream so that versions and
+variants can sit side by side:
 
-## Requirements
+- `<version>/<suite>/<variant>/Dockerfile`, e.g. `8.5/bookworm/apache/Dockerfile`,
+  builds `ghcr.io/encrypted-execution/php:<version>-<variant>-<suite>`
+  `FROM php:<version>-<variant>-<suite>`. The build context is the repository
+  root: `docker build -f 8.5/bookworm/apache/Dockerfile .`
+- `engine/` is shared by every version directory: the scrambler, the source
+  transformer, the entrypoint, the tests and the differential-test corpus.
+- `legacy/go-pipeline/` is the deprecated Go-scrambler image; it only gets
+  fixes that keep its existing users working.
 
-You will need the following software packages to run the [`./apply-templates.sh`](/apply-templates.sh) script.
+## Adding a PHP version
 
-- [GNU awk](https://www.gnu.org/software/gawk/) available as `gawk`.
-- [`jq`](https://stedolan.github.io/jq/)
-- A recent version of Bash
+1. Copy an existing version directory (e.g. `8.5/bookworm/apache`) and change
+   `PHP_BASE`.
+2. Build it. The scrambler runs with `--strict`, so if the Zend scanner or
+   `zend_API.c` moved in that version the build fails and names the patch site;
+   fix the anchor in `engine/scrambler/src/main.rs` without changing the output
+   for the versions already supported.
+3. Generate per-version expectations and divergences, and review every entry:
+   - `engine/difftest/cases.sh --update` (writes `NAME.expect-<major.minor>`
+     only where vanilla output changed);
+   - run `engine/difftest/zend-diff.sh`, and list each mismatch in
+     `engine/difftest/zend-known-divergences-<major.minor>.txt` only if it is a
+     by-design category (see `engine/README.md`, Limitations).
+4. Add the version to `VERSIONS` in `.github/workflows/pr-validation.yml` and
+   `engine-validation.yml`, to the `version` matrices in `php-publish.yml`, and
+   to the tags table in the README.
+
+## Tests
+
+All test scripts take an already-built image:
+
+```bash
+docker build -f 8.5/bookworm/apache/Dockerfile -t ee-php:dev .
+IMG=ee-php:dev engine/tests/apache-test.sh
+IMG=ee-php:dev engine/tests/dropin-test.sh
+IMG=ee-php:dev engine/tests/validate.sh
+docker run --rm -v "$PWD/engine/difftest:/difftest:ro" ee-php:dev /difftest/cases.sh
+docker run --rm -v "$PWD/engine/difftest:/difftest:ro" -v /tmp/z:/results ee-php:dev /difftest/zend-diff.sh
+```
+
+`PORT_BASE` (default 18700) and `CNAME_PREFIX` (default `php85-`) choose the
+host ports and container names the HTTP tests use.

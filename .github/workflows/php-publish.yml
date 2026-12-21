@@ -1,0 +1,151 @@
+name: Publish php images
+
+# Publishes ghcr.io/encrypted-execution/php with upstream docker-library/php
+# style tags, from the upstream-style layout <version>/bookworm/apache:
+#
+#   <full>-apache-bookworm  <full>-apache  <minor>-apache-bookworm  <minor>-apache  <minor>
+#   (e.g. 8.5.14-apache-bookworm ... 8.5)   plus  <sha>-<minor>-apache  and  latest (newest minor)
+#
+# Per architecture: native build (no emulation; PHP is compiled at build time)
+# with a fresh random dialect, the FULL test suite on the exact image, and only
+# then a push of an arch-suffixed tag. The manifest job moves the version tags
+# only if every architecture passed.
+#
+# Transition: the retired ghcr.io/encrypted-execution/scrambled-php name is
+# re-pointed at the newest image (:latest and :<sha>) so existing pulls keep
+# getting a maintained image. Same mount (/var/www/html), port (80) and
+# SCRAMBLE_ON_START contract; its old `serve` command is accepted as an alias.
+#
+# A published image necessarily ships its dialect (token-map.json is in the
+# image). Users who need a private dialect build their own (README).
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - '[0-9]*/**'
+      - 'engine/**'
+      - '.github/workflows/php-publish.yml'
+  workflow_dispatch:
+
+env:
+  IMAGE: ghcr.io/encrypted-execution/php
+  LEGACY_IMAGE: ghcr.io/encrypted-execution/scrambled-php
+  # newest minor gets :latest and the scrambled-php transition alias
+  LATEST: "8.5"
+
+jobs:
+  build:
+    strategy:
+      fail-fast: true
+      matrix:
+        version: ["8.5"]
+        arch: [amd64, arm64]
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+    env:
+      LOCAL: ee-php:${{ matrix.version }}-apache-publish
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build ${{ matrix.version }}/bookworm/apache (fresh random dialect)
+        shell: bash
+        run: |
+          docker build -f "${{ matrix.version }}/bookworm/apache/Dockerfile" \
+            --build-arg SCRAMBLE_FACTORS=all \
+            --build-arg SCRAMBLE_SEED="$(openssl rand -hex 16)" \
+            -t "$LOCAL" .
+
+      - name: Apache/HTTP/PEAR suite
+        shell: bash
+        run: IMG="$LOCAL" engine/tests/apache-test.sh
+
+      - name: Drop-in HTTP test (success, injection control, injection rejected, default ON, isolation)
+        shell: bash
+        run: IMG="$LOCAL" engine/tests/dropin-test.sh
+
+      - name: Toy programs (byte-identical output, original rejected, injection rejected)
+        shell: bash
+        run: IMG="$LOCAL" engine/tests/validate.sh
+
+      - name: Dialect regression corpus
+        shell: bash
+        run: docker run --rm -v "$PWD/engine/difftest:/difftest:ro" "$LOCAL" /difftest/cases.sh
+
+      - name: PHP language tests differential
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/zend"
+          docker run --rm -v "$PWD/engine/difftest:/difftest:ro" -v "$RUNNER_TEMP/zend:/results" \
+            "$LOCAL" /difftest/zend-diff.sh 2>&1 | sed '/^  [0-9]*\/[0-9]*$/d'
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Push arch-specific tag
+        shell: bash
+        run: |
+          tag="$IMAGE:${{ github.sha }}-${{ matrix.version }}-apache-${{ matrix.arch }}"
+          docker tag "$LOCAL" "$tag"
+          docker push "$tag"
+
+  manifest:
+    needs: build
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        version: ["8.5"]
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish multi-arch version tags
+        shell: bash
+        run: |
+          set -euo pipefail
+          v="${{ matrix.version }}"
+          src="$IMAGE:${{ github.sha }}-$v-apache"
+          full=""
+          for arch in amd64 arm64; do
+            f="$(docker buildx imagetools inspect "$src-$arch" --format '{{json .Image.Config.Env}}' \
+                 | grep -o '"PHP_VERSION=[^"]*"' | cut -d= -f2 | tr -d '"')"
+            echo "$arch: PHP $f"
+            case "$f" in "$v".*) ;; *) echo "::error::$arch image is PHP '$f', expected $v.x"; exit 1;; esac
+            [ -z "$full" ] || [ "$full" = "$f" ] || { echo "::error::arches disagree: $full vs $f"; exit 1; }
+            full="$f"
+          done
+          tags=(
+            "$IMAGE:$full-apache-bookworm" "$IMAGE:$full-apache"
+            "$IMAGE:$v-apache-bookworm" "$IMAGE:$v-apache" "$IMAGE:$v"
+            "$IMAGE:${{ github.sha }}-$v-apache"
+          )
+          if [ "$v" = "$LATEST" ]; then
+            tags+=("$IMAGE:latest" "$IMAGE:${{ github.sha }}"
+                   "$LEGACY_IMAGE:latest" "$LEGACY_IMAGE:${{ github.sha }}")
+          fi
+          args=(); for t in "${tags[@]}"; do args+=(-t "$t"); done
+          docker buildx imagetools create "${args[@]}" "$src-amd64" "$src-arm64"
+          for t in "${tags[@]}"; do echo "published $t"; done
+          docker buildx imagetools inspect "$IMAGE:$v-apache"

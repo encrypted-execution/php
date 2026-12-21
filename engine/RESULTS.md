@@ -1,0 +1,127 @@
+# Results
+
+> The sections up to "PHP 8.5 + Apache" record the PHP 8.3 results of the
+> first drop-in image (`php:8.3-cli-bookworm` base, built-in web server), whose
+> `docker/` and `scripts/` paths have since moved to `<version>/bookworm/apache/`
+> and `engine/tests/`. Current results are in the last section.
+
+All runs were reproducible via `scripts/validate.sh <factors> <seed>` and
+`scripts/dropin-test.sh <factors> <seed>` on PHP 8.3 (official
+`php:8.3-cli-bookworm` base), arm64.
+
+## Scrambling factors (Task 2)
+
+Validated by byte-identical output of `toy/hello.php`, `toy/features.php`
+(interfaces, abstract/final classes, string interpolation, array access,
+`match`, closures, recursion, casts, bit-shifts), and `toy/tags.php` (inline
+HTML + `<?php … ?>`), each compared against vanilla PHP; plus a negative control
+asserting the original source is rejected by the scrambled interpreter.
+
+| Factor    | Lexemes renamed | Prior belief | Result |
+|-----------|-----------------|--------------|--------|
+| keywords  | 69 (`if`, `function`, `echo`, `and`/`or`/`xor`, …) | worked | ✅ byte-identical |
+| operators | 34 (`->`, `?->`, `::`, `===`, `!==`, `=>`, `&&`, `\|\|`, `++`, `<<`, `**`, …) | "extremely complex" | ✅ byte-identical |
+| symbols   | 16 incl. **curly braces** `{ }`, parens `( )`, `; , @ ~ ! % \| ^ = + - *` | "fundamentally impossible" | ✅ byte-identical |
+| syntax    | close tag `?>` | n/a | ✅ byte-identical |
+
+Runs: `validate.sh all demo1`, `validate.sh all demo2` → **3/3 pass each**, two
+independent dialects. Deferred, with documented reasons: brackets `[ ]`
+(var-offset-in-string needs transformer context tracking) and the open tag
+`<?php` (hard-coded C check in the inline-HTML fast path — needs a C patch, not
+a grammar edit). See `docs/symbol-scrambling.md`.
+
+### Literal-form edge cases the transformer handles
+Some constructs are recognised by the Zend **scanner/compiler** via hard-coded C
+or literal-string checks rather than a grammar rule the scrambler can rename.
+Scrambling them naively breaks the scrambled interpreter; the transformer emits
+the correct literal form instead. Each was caught by running real software:
+
+| Construct | Why it must stay literal | Transformer behaviour |
+|---|---|---|
+| `(int)` / `(array)` / `(unset)` casts | scanner has dedicated cast rules matching the literal type word | cast token passed through verbatim |
+| `::class` magic constant | compiler checks the literal member string `"class"`, not the token | `class` after `::` left literal (lexes as identifier, magic still fires) |
+| `"$obj->prop"`, `"$a[-1]"`, `"$a[key]"`, `"$o?->p"` (simple interpolation, also heredoc/backticks) | string sub-lexer matches these with literal rules | every token left literal inside simple interpolation; scrambled inside `{$…}` |
+| `// comment ?>` | one-line comment terminates at `?>` via hard-coded C | rewritten as `/* comment */` so the comment ends before the scrambled close tag without shifting line numbers |
+| keywords used as names (`function list()`, `Foo::new()`, `f(array: 1)`) | the parser accepts semi-reserved words as identifiers and uses their text as the name | tokenized with `TOKEN_PARSE`; identifiers emitted literally |
+| `yield` vs `yield from` | plain-vs-composite scanner rules | only the plain `yield` rule is renamed; `yield from` stays literal |
+| `die` / `exit` (both `T_EXIT`) | one token type, two spellings | each spelling renamed by content |
+
+### Evidence (seed demo1, `echo "Hello, World!\n";`)
+```
+vanilla:   <?php
+           echo "Hello, World!\n";
+scrambled: <?php
+           yx14zg6ud "Hello, World!\n"@+~
+output:    Hello, World!      (identical)
+```
+Interpolation `$this->log[] = "call #{$this->count} -> {$who}";` becomes
+`$this:-log[] +=; "call #{$this:-count!;| -> {$who!;|"@+~` — the `->` *inside*
+`{$…}` is scrambled (real token), the literal `-> ` in the surrounding string
+text is preserved, braces close with the renamed lexeme. Output identical.
+
+## Drop-in image (Task 1)
+
+`docker/Dockerfile` builds `FROM php:8.3-cli` with the full vanilla build cached
+and an incremental scrambled recompile on top. One image, no multi-repo base
+chain. `scripts/dropin-test.sh all demo1`:
+
+| Mode (`SCRAMBLE_ON_START`) | Served from | Interpreter | HTTP body |
+|---|---|---|---|
+| `false` | `/var/www/html` (direct) | vanilla | baseline |
+| `true`  | `/var/www/scrambled` (deep copy, transformed in place) | scrambled | **byte-identical** |
+
+- ✅ scrambled HTTP response byte-identical to unscrambled
+- ✅ mounted source never mutated (deep-copy isolation)
+
+## Full scrambled WordPress (real-world proof)
+
+The same scrambler + transformer, repackaged over `php:8.3-apache` with
+mysqli/pdo_mysql, run a complete WordPress 6.7 under the private dialect. From
+the `encrypted-execution/wordpress` repo (`scrambled/`), `./test.sh` builds the image, boots it with
+mariadb, installs WordPress over HTTP, and checks the site — **8/8 pass** with
+`SCRAMBLE_FACTORS=all` across independent seeds (`wp-all1`, `wp-all2-xyz`):
+
+- install completes under the dialect
+- front page HTTP 200, correct `<title>`, no PHP errors
+- `wp-login.php` / `wp-admin` 200, REST API (`?rest_route=/`) 200 JSON
+- zero `PHP Fatal`/`Parse error` in container logs
+
+1249 PHP files transformed per boot, 0 failures. WordPress is what exercised
+every edge case in the table above.
+
+## Architecture notes
+- **Rust** owns dialect choice + Zend scanner patching + `token-map.json`
+  (replaces the old Go scrambler). Zero external crates; deterministic from a
+  seed.
+- **PHP** owns source transformation, using PHP's own `token_get_all()` so
+  tokenization matches the target interpreter exactly (a Rust reimplementation
+  of PHP's tokenizer would reduce correctness).
+- The transformer runs under a **vanilla** `php.vanilla` snapshot; only the
+  scrambled interpreter executes already-transformed code.
+
+## PHP 8.5 + Apache (`8.5/bookworm/apache`)
+
+`FROM php:8.5-apache-bookworm` (PHP 8.5.14), all factors, scrambled mod_php +
+CLI, arm64 (Docker Desktop, Apple silicon), 2026-12-21. Every number below is
+from `engine/tests/*` and `engine/difftest/*` run on the same image.
+
+| What | Result |
+|---|---|
+| dialect | 124 lexemes: keywords 72 (69 + `public(set)` `protected(set)` `private(set)`), operators 35 (34 + `\|>`), symbols 16, close tag 1 |
+| scrambler `--strict` on 8.5 sources | every patch site found, incl. `zend_API.c` (internal default values) |
+| `tests/apache-test.sh` | 36 passed, 0 failed |
+| `tests/dropin-test.sh` | 8 passed, 0 failed |
+| `tests/validate.sh` | 8 passed, 0 failed |
+| `difftest/cases.sh` | 34 passed, 0 failed (33 existing + `php84_85_syntax`) |
+| `internal_defaults_all` | all 776 internal-function default values identical to vanilla |
+| `difftest/zend-diff.sh` | 5,633 cases; 157 listed by-design divergences, 0 unexpected |
+| full PHP build (cached stage) | ~98 s |
+| new dialect (scrambler + re2c + incremental make + install) | ~9 s |
+| container start -> first HTTP 200 (demo app) | ~0.6 s |
+
+Regenerating the known-divergence list for 8.5: 105 entries carried over
+unchanged from 8.3, 43 were 8.3 entries whose test moved into a subdirectory
+(same category, same cause), and 9 were new tests, all `eval()` of vanilla
+strings. Categories: eval 95, tokenizer 36, halt-offset 9, zend.multibyte 4,
+highlight-strip 3, memory-accounting 3, runtime-generated-file 3,
+short_open_tag 2, stream-wrapper-source 2.

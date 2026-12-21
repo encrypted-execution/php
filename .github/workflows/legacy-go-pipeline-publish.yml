@@ -1,0 +1,87 @@
+name: "Legacy: publish 8.5 Go-pipeline image (DEPRECATED)"
+
+# DEPRECATED image ghcr.io/encrypted-execution/encrypted-php8.5-apache-debian,
+# built from legacy/go-pipeline/ (the original Go scrambler, recompiles PHP at
+# container start). Kept publishing under its old name so existing users are
+# not broken; new users: ghcr.io/encrypted-execution/php:8.5-apache.
+on:
+    workflow_run:
+     workflows: ["Legacy: publish Encrypted Execution build tools (DEPRECATED)"]
+     types:
+      - completed
+    push:
+      branches:
+        - main
+      paths:
+      - 'legacy/go-pipeline/**'
+      - '.github/workflows/legacy-go-pipeline-publish.yml'
+
+env:
+  IMAGE: ghcr.io/encrypted-execution/encrypted-php8.5-apache-debian
+
+jobs:
+    # Build and test NATIVELY on each architecture (no emulation: PHP is
+    # compiled at build time and recompiled on scramble). Each arch pushes only
+    # an arch-suffixed tag; :latest moves in the manifest job, and only if
+    # every architecture passed the full test suite.
+    build:
+      if: ${{ github.event_name == 'push' || github.event.workflow_run.conclusion == 'success' }}
+      strategy:
+        fail-fast: true
+        matrix:
+          include:
+            - arch: amd64
+              runner: ubuntu-latest
+            - arch: arm64
+              runner: ubuntu-24.04-arm
+      runs-on: ${{ matrix.runner }}
+      permissions:
+        contents: read
+        packages: write
+      steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Build Image
+        run: ./publish-image.sh
+        shell: bash
+        working-directory: ./legacy/go-pipeline/8.5/bookworm/apache/
+        env:
+          headsha: ${{ github.sha }}
+      - name: Run Test Suite (success + injection control + injection rejected + PEAR)
+        timeout-minutes: 30
+        run: ./test.sh ${{ github.sha }}
+        shell: bash
+        working-directory: ./legacy/go-pipeline/
+        env:
+          headsha: ${{ github.sha }}
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Push arch-specific tag
+        run: |
+          docker tag $IMAGE:${{ github.sha }} $IMAGE:${{ github.sha }}-${{ matrix.arch }}
+          docker push $IMAGE:${{ github.sha }}-${{ matrix.arch }}
+        shell: bash
+
+    manifest:
+      needs: build
+      runs-on: ubuntu-latest
+      permissions:
+        contents: read
+        packages: write
+      steps:
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish multi-arch :sha and :latest
+        run: |
+          docker buildx imagetools create \
+            -t $IMAGE:${{ github.sha }} -t $IMAGE:latest \
+            $IMAGE:${{ github.sha }}-amd64 $IMAGE:${{ github.sha }}-arm64
+          docker buildx imagetools inspect $IMAGE:latest
+        shell: bash
