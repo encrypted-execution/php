@@ -95,9 +95,9 @@ be given) its own rule:
 
 ## The one genuine special case: the open tag
 
-`<?php` is **not** scrambled by a grammar edit, and this is a real limit worth
-stating precisely. It is recognised not only by a rule but by a hard-coded C
-check in the `INITIAL`-state inline-HTML fast path:
+`<?php` is **not** scrambled by a grammar edit alone. It is recognised not
+only by a rule but by a hard-coded C check in the `INITIAL`-state inline-HTML
+fast path:
 
 ```c
 || (!strncasecmp((char*)YYCURSOR + 1, "php", 3) && /* <?php[ \t\r\n] */
@@ -105,10 +105,17 @@ check in the `INITIAL`-state inline-HTML fast path:
 
 That code decides where to stop emitting inline HTML. Renaming the grammar rule
 leaves the C check hunting for literal `<?php`, so a renamed marker is swallowed
-as HTML. Scrambling the open tag therefore requires a C-level patch of that
-action, not a lexeme rename. It is also low value: injection happens *past* the
-open tag. The **close tag `?>` is pure `ST_IN_SCRIPTING` grammar and renames
-cleanly**, and is scrambled by the `syntax` factor.
+as HTML. Scrambling the open tag therefore needs a patch of that action too;
+the opt-in `--open-tag` (`SCRAMBLE_OPEN_TAG`) does both: it adds the dialect's
+secret tags to the fast-path test and to the rules, and keeps the vanilla
+spellings under their vanilla conditions with a trap (ParseError) or inert
+(inline HTML) action that is logged. It stays opt-in because it adds little
+against a blind attacker when every other factor is on (the code after a
+vanilla open tag does not parse anyway; what it adds is a precise log line,
+and a gate that does not depend on the payload's tokens), and because the tag
+sits in the first bytes of every served file. The **close tag `?>` is pure
+`ST_IN_SCRIPTING` grammar and renames cleanly**, and is scrambled by the
+`syntax` factor.
 
 ## Threat-model honesty
 

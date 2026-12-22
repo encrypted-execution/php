@@ -1,0 +1,27 @@
+# Additional by-design divergences of PHP 8.5 language tests when the dialect
+# has secret open tags (SCRAMBLE_OPEN_TAG). zend-diff.sh adds this list to
+# zend-known-divergences-8.5.txt when the token map has a "<?php" entry.
+# Format: <case> <run|opcodes> <category>.
+#
+# open-tag-runtime: the test writes vanilla PHP (starting with `<?php`) at run
+#   time and includes it. The file is not transformed, so the dialect traps
+#   its vanilla open tag ("encrypted-execution: vanilla PHP open tag") where
+#   vanilla PHP ran it or failed later with another message.
+# open-tag-tokenizer: token_get_all / PhpToken / highlight_string of a vanilla
+#   source STRING (strings are never transformed). The vanilla open tag is not
+#   an open tag of the dialect, so the rest is inline HTML (and, with
+#   TOKEN_PARSE, the trap's ParseError). Same category as "tokenizer" in the
+#   main list, which needs no open-tag scrambling.
+Zend/tests/bug38779_1.php	run	open-tag-runtime
+Zend/tests/multibyte/multibyte_encoding_008.php	run	open-tag-runtime
+Zend/tests/bug42767.php	run	open-tag-tokenizer
+Zend/tests/bug71086.php	run	open-tag-tokenizer
+ext/tokenizer/tests/PhpToken_toString.php	run	open-tag-tokenizer
+ext/tokenizer/tests/attributes.php	run	open-tag-tokenizer
+ext/tokenizer/tests/bad_character.php	run	open-tag-tokenizer
+ext/tokenizer/tests/gh19507_throw.php	run	open-tag-tokenizer
+ext/tokenizer/tests/invalid_octal_dnumber.php	run	open-tag-tokenizer
+ext/tokenizer/tests/namespaced_names.php	run	open-tag-tokenizer
+ext/tokenizer/tests/php_tag_only.php	run	open-tag-tokenizer
+ext/tokenizer/tests/php_tag_only_2.php	run	open-tag-tokenizer
+ext/tokenizer/tests/token_get_all_TOKEN_PARSE_000.php	run	open-tag-tokenizer

@@ -79,3 +79,19 @@ jobs:
           for d in [0-9]*/*/apache; do
             echo "::group::$d"; IMG="ee-php:${d//\//-}-pr" engine/tests/app-exclude-test.sh; echo "::endgroup::"
           done
+
+      - name: SCRAMBLE_OPEN_TAG (opt-in secret open tags; byte-identical app with short_open_tag On/Off, vanilla <?php / <?= / LFI trapped + logged, inert mode, cross-container, flag off unchanged, fail closed)
+        shell: bash
+        run: |
+          set -euo pipefail
+          for d in [0-9]*/*/apache; do
+            echo "::group::$d"; IMG="ee-php:${d//\//-}-pr" engine/tests/open-tag-test.sh; echo "::endgroup::"
+          done
+
+      - name: SCRAMBLE_OPEN_TAG off is a no-op (same seed -> scrambler and transformer output byte-identical to the published main image; flag on = same map + 2 tags)
+        shell: bash
+        run: |
+          set -euo pipefail
+          for d in [0-9]*/*/apache; do
+            echo "::group::$d"; IMG="ee-php:${d//\//-}-pr" engine/tests/flag-off-identity-test.sh; echo "::endgroup::"
+          done

@@ -1,0 +1,3 @@
+<? echo "short", "\n" ?>
+<?echo 1?>
+<?phpinfo_x ?>

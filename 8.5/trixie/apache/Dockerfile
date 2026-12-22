@@ -74,6 +74,9 @@ FROM vanilla
 # An empty seed means a fresh random dialect for this build.
 ARG SCRAMBLE_FACTORS=all
 ARG SCRAMBLE_SEED=
+# Opt-in (default off): secret open tags too (true = vanilla `<?php` is
+# trapped, inert = served as inline HTML). Also the per-container default.
+ARG SCRAMBLE_OPEN_TAG=
 
 COPY --from=scrambler /php-scrambler /usr/local/bin/php-scrambler
 COPY engine/transformer/transform.php /usr/local/bin/ee-transform.php
@@ -87,7 +90,7 @@ COPY engine/scripts/docker-ee-entrypoint.sh /usr/local/bin/docker-ee-entrypoint
 RUN set -eux; \
     cp -p /usr/local/bin/php /usr/local/bin/php.vanilla; \
     cp -p /usr/lib/apache2/modules/libphp.so /usr/lib/apache2/modules/libphp.so.vanilla; \
-    SCRAMBLE_FACTORS="$SCRAMBLE_FACTORS" SCRAMBLE_SEED="$SCRAMBLE_SEED" ee-build-dialect; \
+    SCRAMBLE_FACTORS="$SCRAMBLE_FACTORS" SCRAMBLE_SEED="$SCRAMBLE_SEED" SCRAMBLE_OPEN_TAG="$SCRAMBLE_OPEN_TAG" ee-build-dialect; \
     php.scrambled --version | head -1
 
 LABEL org.opencontainers.image.source="https://github.com/encrypted-execution/php" \
@@ -99,7 +102,8 @@ LABEL org.opencontainers.image.source="https://github.com/encrypted-execution/ph
 # SCRAMBLE_DIALECT=baked uses the dialect built here, for a fast start;
 # SCRAMBLE_ON_START=false only to debug.
 ENV SCRAMBLE_ON_START=true \
-    SCRAMBLE_DIALECT=per-container
+    SCRAMBLE_DIALECT=per-container \
+    SCRAMBLE_OPEN_TAG=${SCRAMBLE_OPEN_TAG}
 WORKDIR /var/www/html
 EXPOSE 80
 ENTRYPOINT ["docker-ee-entrypoint"]

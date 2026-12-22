@@ -191,6 +191,62 @@ copied and transformed (and so run) at the next container start; excluding
 upload directories closes that. A missing directory is created in the mount
 if it is writable; absolute paths and `..` stop the container.
 
+## Secret open tags (opt-in): `SCRAMBLE_OPEN_TAG`
+
+Off by default. With `SCRAMBLE_OPEN_TAG=true` the dialect also renames the
+open tags: `<?php` (and the short `<?`) and `<?=` become secret tags of the
+container's dialect, for example `<?crsrgo937xq` and `<?mrjufw6xluq`. The
+transformer rewrites them like every other lexeme: templates, `?>` newline
+handling, files without a close tag and `<?php` inside strings and comments
+behave exactly as before. A **vanilla** open tag is then never PHP in this
+container, so a dropped or included file cannot reach the parser at all:
+
+```bash
+docker run -d --name ee-ot -p 8080:80 -e SCRAMBLE_OPEN_TAG=true ghcr.io/encrypted-execution/php:8.5-apache
+printf '%s\n' '<?php echo "pw" . "ned";' | docker exec -i ee-ot sh -c 'cat > /var/www/scrambled/evil.php'
+curl -s http://localhost:8080/evil.php
+# <b>Parse error</b>:  encrypted-execution: vanilla PHP open tag "<?php" (this code is not in the dialect of this interpreter) ...
+docker logs ee-ot 2>&1 | grep 'vanilla PHP open tag'
+# [php:warn] ... encrypted-execution: vanilla PHP open tag "<?php" in /var/www/scrambled/evil.php on line 1 rejected ...
+```
+
+| Value | A vanilla `<?php` / `<?=` (and `<?` with `short_open_tag`) |
+|---|---|
+| `false` (default) | unchanged: the open tag is vanilla, the code after it is a Parse error |
+| `true` | **trap**: a ParseError with the message above; nothing runs. One `encrypted-execution: vanilla PHP open tag ... rejected` line goes to the error log on every attempt, whatever `log_errors` says (the image has no `php.ini`, so `log_errors` is off and today's Parse errors are not logged) |
+| `inert` | served as plain HTML (the attacker sees their own source; nothing runs) and logged the same way (`... served as inline HTML`) |
+
+What it adds, honestly: with all factors on, vanilla code after a vanilla
+`<?php` already fails to parse, so this is not a new block for dropped files.
+It adds (1) a log line that names the attack (a dropped web shell, a poisoned
+log or upload reached through a file-inclusion bug, `include` of `data://`)
+instead of a generic Parse error that may not be logged at all; (2) a gate in
+front of *every* file that does not depend on which tokens the payload uses,
+which matters for reduced `SCRAMBLE_FACTORS`; (3) one more secret, but it is
+in the first bytes of every served file, so anyone who can read one served
+file has it. It does nothing for code that never passes an open tag:
+`eval()` strings (already rejected by the dialect), deserialization gadgets
+and SQL injection (they run your own, transformed code).
+
+Notes:
+
+* The tag is per dialect: a container with `SCRAMBLE_OPEN_TAG=true` gets its
+  own (per container, or baked with `--build-arg SCRAMBLE_OPEN_TAG=true`, which
+  also makes `true` the containers' default). It is chosen at the dialect's
+  first build: turning it on for a container that already has a dialect
+  without one stops the container (fail closed); recreate the container.
+* `short_open_tag` must be the same when transforming and serving (as
+  before). With it on (the image default: no `php.ini`), any `<?` in a vanilla
+  file is a vanilla short tag and is trapped, including another container's
+  secret tag.
+* Code that looks for the literal `<?php` in your served files sees the secret
+  tag instead: regexes over PHP source, `token_get_all()` (its `T_OPEN_TAG`
+  text is the secret tag), tools that build PHP from a template and strip a
+  known `<?php` prefix, and WordPress' `get_file_data()` for a header on the
+  open tag's line (`<?php /* Template Name: Wide */ ?>`: the template is no
+  longer listed). See the compatibility notes in
+  [`engine/README.md`](engine/README.md).
+
 ## Build your own with a private seed
 
 The published image ships a baked dialect that anyone can read; it is only
@@ -226,6 +282,8 @@ with a new seed whenever you want to rotate the dialect.
 | `EE_APP_EXCLUDE` | empty | Paths under `APP_ROOT` (`:` or newline separated) symlinked into the served copy instead of copied and transformed (data directories) |
 | `--build-arg SCRAMBLE_SEED` | random | Seed for the image's baked dialect (keep it private) |
 | `--build-arg SCRAMBLE_FACTORS` | `all` | Factors of the baked dialect |
+| `SCRAMBLE_OPEN_TAG` | `false` | Opt-in secret open tags (above): `true` traps a vanilla `<?php`/`<?=`, `inert` serves it as HTML; both log it |
+| `--build-arg SCRAMBLE_OPEN_TAG` | `false` | The same for the baked dialect, and the default of `SCRAMBLE_OPEN_TAG` in the image |
 
 ## Dialect secrecy inside the container
 
@@ -305,6 +363,15 @@ and runs:
   never transformed, vanilla PHP in them does not run (control: without the
   exclusion it would), writes persist, unsafe entries stop the container;
 * `engine/tests/dropin-test.sh`: the same app scrambled vs not, byte-identical over HTTP;
+* `engine/tests/open-tag-test.sh`: `SCRAMBLE_OPEN_TAG`: a template-heavy app
+  byte-identical to unscrambled with `short_open_tag` on and off; a dropped
+  `<?php`/`<?=` file and a poisoned file reached through an LFI bug trapped
+  and logged (control: the LFI runs unscrambled); `inert`; another
+  container's payload never runs; flag off unchanged; fail closed.
+  `engine/tests/flag-off-identity-test.sh`: with the flag off, the scrambler
+  and transformer output is byte-identical to the published image's for the
+  same seed. The dialect suites below also run on an image built with
+  `--build-arg SCRAMBLE_OPEN_TAG=true`;
 * `engine/tests/validate.sh`: toy programs byte-identical, original source rejected;
 * `engine/difftest/cases.sh`: dialect regression corpus;
 * `engine/difftest/zend-diff.sh`: PHP's own language tests (`Zend/tests`,
