@@ -323,6 +323,20 @@ struct Args {
     seed: Option<String>,
     out: PathBuf,
     strict: bool,
+    open_tag: OpenTag,
+}
+
+/// Opt-in open-tag scrambling (`--open-tag`, default off). See
+/// `patch_open_tag()` for what each mode does to the vanilla tags.
+#[derive(Clone, Copy, PartialEq)]
+enum OpenTag {
+    Off,
+    /// The dialect's own tags are secret; a vanilla `<?php` / `<?=` (and `<?`
+    /// with short_open_tag) is a ParseError with a distinctive message.
+    Trap,
+    /// The dialect's own tags are secret; a vanilla tag is plain inline HTML
+    /// (the file is echoed, nothing runs) and the attempt is logged.
+    Inert,
 }
 
 fn parse_args() -> Args {
@@ -331,6 +345,7 @@ fn parse_args() -> Args {
     let mut seed = None;
     let mut out = PathBuf::from("/var/lib/encrypted-execution/token-map.json");
     let mut strict = false;
+    let mut open_tag = OpenTag::Off;
     let argv: Vec<String> = std::env::args().collect();
     let mut i = 1;
     while i < argv.len() {
@@ -344,6 +359,18 @@ fn parse_args() -> Args {
             "--seed" => { i += 1; seed = Some(argv[i].clone()); }
             "--out" => { i += 1; out = PathBuf::from(&argv[i]); }
             "--strict" => { strict = true; }
+            "--open-tag" => {
+                i += 1;
+                open_tag = match argv.get(i).map(|s| s.as_str()) {
+                    Some("off") => OpenTag::Off,
+                    Some("trap") => OpenTag::Trap,
+                    Some("inert") => OpenTag::Inert,
+                    other => {
+                        eprintln!("php-scrambler: --open-tag must be off, trap or inert, not {:?}", other);
+                        exit(2);
+                    }
+                };
+            }
             other => {
                 eprintln!("php-scrambler: unknown argument '{}'", other);
                 exit(2);
@@ -356,7 +383,7 @@ fn parse_args() -> Args {
     if seed.is_none() {
         seed = std::env::var("SCRAMBLE_SEED").ok().filter(|s| !s.is_empty());
     }
-    Args { php_src, factors, seed, out, strict }
+    Args { php_src, factors, seed, out, strict, open_tag }
 }
 
 fn want(factors: &[String], name: &str) -> bool {
@@ -524,7 +551,8 @@ fn main() {
     }
     if want(&args.factors, "syntax") {
         let mut done = 0usize;
-        // NOTE on the open tag: `<?php` is NOT scrambled here. It is recognised
+        // NOTE on the open tag: `<?php` is NOT scrambled here (see the opt-in
+        // --open-tag, patch_open_tag(), which does the C patch). It is recognised
         // not only by a grammar rule but also by a hard-coded C check in the
         // INITIAL-state inline-HTML fast path (strncasecmp(YYCURSOR+1,"php",3)),
         // which decides where to stop emitting inline HTML. Renaming the grammar
@@ -586,6 +614,21 @@ fn main() {
             }
         }
         counts.insert("operators", (done, skipped));
+    }
+
+    // Open tags (opt-in, --open-tag; off by default). Drawn LAST, and only when
+    // enabled, so with the option off every other lexeme of a seed is
+    // bit-identical to what earlier versions of this tool produced.
+    if args.open_tag != OpenTag::Off {
+        let open = gen_open_tag(&mut rng, &mut used, None);
+        let echo = gen_open_tag(&mut rng, &mut used, Some(&open));
+        if patch_open_tag(&mut lines, &open, &echo, args.open_tag) {
+            map.insert("<?php".into(), open);
+            map.insert("<?=".into(), echo);
+            counts.insert("open-tag", (2, 0));
+        } else {
+            counts.insert("open-tag", (0, 2));
+        }
     }
 
     patch_lookahead_rules(&mut lines, &map);
@@ -691,6 +734,148 @@ fn patch_lookahead_rules(lines: &mut [String], map: &BTreeMap<String, String>) {
     }
 }
 
+/// A secret open tag: `<?` + a keyword-shaped lexeme (`[a-z][a-z0-9]{8,10}`
+/// with at least one digit). It never starts with `php` / `xml` (no visual
+/// or lexical confusion with `<?php` / `<?xml`), and the open and echo tags
+/// are prefix-free against each other: in INITIAL state the tag is matched
+/// without a mandatory following whitespace (a short `<?echo` becomes the tag
+/// directly followed by a keyword), so one tag must never be the start of
+/// the other.
+fn gen_open_tag(rng: &mut Rng, used: &mut HashSet<String>, other: Option<&str>) -> String {
+    loop {
+        let s = gen_keyword_lexeme(rng, used);
+        let tag = format!("<?{}", s);
+        if s.starts_with("php") || s.starts_with("xml")
+            || other.map(|o| o.starts_with(&tag) || tag.starts_with(o)).unwrap_or(false)
+        {
+            continue;
+        }
+        return tag;
+    }
+}
+
+/// Scramble the INITIAL-state open tags (`<?php`, `<?=`, short `<?`).
+///
+/// Unlike every other lexeme, renaming the rules is not enough: the
+/// inline-HTML fast path (`inline_char_handler`, in the `{ANY_CHAR}` rule)
+/// scans for `<` and decides in C whether a tag starts there, with hard-coded
+/// tests for `<?=`, `<?php[ \t\r\n]` and (short_open_tag) `<?`. So:
+///
+///  1. the four vanilla rules (`<?=`, `<?php` + whitespace, `<?php`, `<?`)
+///     are replaced by
+///       * `"<?ECHO"`              -> T_OPEN_TAG_WITH_ECHO (same action as `<?=`)
+///       * `"<?OPEN"([ \t]|NL)?`   -> T_OPEN_TAG (consumes ONE following blank
+///                                    or newline, exactly like `<?php`; the
+///                                    blank is optional so a short `<?` tag
+///                                    with no blank after it maps cleanly)
+///       * the vanilla spellings, kept under the SAME conditions as vanilla
+///         (so the vanilla meaning of a byte sequence never changes: what was
+///         inline HTML stays inline HTML), with a new action:
+///           trap:  PARSER mode -> ParseError "encrypted-execution: vanilla
+///                  PHP open tag ..." (the script does not run)
+///           inert: inline HTML (nothing runs, the source is echoed)
+///         and, in both modes, PARSER mode writes one distinctive line to
+///         the error log (always, whatever log_errors says);
+///         token_get_all/highlight (not PARSER mode) see inline HTML
+///  2. the fast-path condition also stops at the two secret tags.
+///
+/// Returns false (and warns) if the scanner does not have the expected shape.
+fn patch_open_tag(lines: &mut Vec<String>, open: &str, echo: &str, mode: OpenTag) -> bool {
+    let find = |lines: &Vec<String>, from: usize, pat: &str| {
+        lines.iter().skip(from).position(|l| l.trim_end() == pat).map(|i| i + from)
+    };
+    let start = find(lines, 0, "<INITIAL>\"<?=\" {");
+    let end = start.and_then(|s| find(lines, s, "<INITIAL>{ANY_CHAR} {"));
+    let (start, end) = match (start, end) {
+        (Some(s), Some(e)) => (s, e),
+        _ => { warn!("  [open-tag] WARNING: INITIAL open-tag rules not found"); return false; }
+    };
+    // the region must hold exactly the four vanilla rules, nothing else
+    let heads: Vec<&str> = lines[start..end].iter()
+        .map(|l| l.trim_end()).filter(|l| l.starts_with('<')).collect();
+    let want = ["<INITIAL>\"<?=\" {", "<INITIAL>\"<?php\"([ \\t]|{NEWLINE}) {",
+                "<INITIAL>\"<?php\" {", "<INITIAL>\"<?\" {"];
+    if heads != want {
+        warn!("  [open-tag] WARNING: unexpected INITIAL open-tag rules {:?}", heads);
+        return false;
+    }
+
+    // fast path: also stop in front of the secret tags (strncasecmp: re2c
+    // runs with --case-inverted, so the rules' "..." literals, like the
+    // vanilla `<?php`, are case-insensitive)
+    let fast_old = "if (CG(short_tags) /* <? */";
+    let rest = |t: &str| t[2..].to_string();
+    let (o, e) = (rest(open), rest(echo));
+    let fast_new = format!(
+        "if (((size_t)(YYLIMIT - YYCURSOR) > {ol} && !strncasecmp((char*)YYCURSOR + 1, \"{o}\", {ol})) /* encrypted-execution: dialect open tag */\n\
+         \t\t\t\t|| ((size_t)(YYLIMIT - YYCURSOR) > {el} && !strncasecmp((char*)YYCURSOR + 1, \"{e}\", {el})) /* dialect echo tag */\n\
+         \t\t\t\t|| CG(short_tags) /* <? */",
+        o = o, ol = o.len(), e = e, el = e.len());
+    let fast = (end..lines.len()).find(|&i| lines[i].trim() == fast_old);
+    match fast {
+        Some(i) if lines[i - 1].trim() == "if (*YYCURSOR == '?') {" => {
+            lines[i] = lines[i].replacen(fast_old, &fast_new, 1);
+        }
+        _ => { warn!("  [open-tag] WARNING: inline-HTML fast path not found"); return false; }
+    }
+
+    let vanilla = |tag: &str, cond: Option<&str>| -> Vec<String> {
+        let mut v = Vec::new();
+        let ind = if cond.is_some() { "\t\t" } else { "\t" };
+        if let Some(c) = cond { v.push(format!("\tif ({}) {{", c)); }
+        // PARSER mode only (compiling code; not token_get_all/highlight). The
+        // line goes to the error log whatever log_errors/display_errors say
+        // (the image ships no php.ini: log_errors is off by default).
+        let what = if mode == OpenTag::Trap { "rejected" } else { "served as inline HTML" };
+        v.push(format!("{}if (PARSER_MODE()) {{", ind));
+        v.push(format!("{}	extern void php_log_err_with_severity(const char *, int);", ind));
+        v.push(format!("{}	char ee_msg[512];", ind));
+        v.push(format!("{}	zend_string *ee_file = zend_get_compiled_filename();", ind));
+        v.push(format!("{}	snprintf(ee_msg, sizeof(ee_msg), \"encrypted-execution: vanilla PHP open tag \\\"{}\\\" in %s on line %d {} (this code is not in the dialect of this interpreter)\", ee_file && ZSTR_LEN(ee_file) ? ZSTR_VAL(ee_file) : \"-\", (int) CG(zend_lineno));", ind, tag, what));
+        v.push(format!("{}	php_log_err_with_severity(ee_msg, 4);", ind));
+        if mode == OpenTag::Trap {
+            v.push(format!("{}	zend_throw_exception(zend_ce_parse_error, \"encrypted-execution: vanilla PHP open tag \\\"{}\\\" (this code is not in the dialect of this interpreter)\", 0);", ind, tag));
+            v.push(format!("{}	RETURN_TOKEN(T_ERROR);", ind));
+        }
+        v.push(format!("{}}}", ind));
+        if cond.is_some() { v.push("\t}".into()); }
+        v.push("\tgoto inline_char_handler;".into());
+        v
+    };
+    let mut block: Vec<String> = Vec::new();
+    block.push("/* encrypted-execution: the dialect's secret open tags (php-scrambler --open-tag) */".into());
+    block.push(format!("<INITIAL>\"{}\" {{", echo));
+    block.extend(["\tBEGIN(ST_IN_SCRIPTING);", "\tif (PARSER_MODE()) {",
+        "\t\t/* We'll reject this as an identifier in zend_lex_tstring. */",
+        "\t\tRETURN_TOKEN_WITH_IDENT(T_ECHO);", "\t}",
+        "\tRETURN_TOKEN(T_OPEN_TAG_WITH_ECHO);", "}", ""].iter().map(|s| s.to_string()));
+    block.push(format!("<INITIAL>\"{}\"([ \\t]|{{NEWLINE}})? {{", open));
+    block.extend(["\tHANDLE_NEWLINE(yytext[yyleng-1]);", "\tBEGIN(ST_IN_SCRIPTING);",
+        "\tRETURN_OR_SKIP_TOKEN(T_OPEN_TAG);", "}", ""].iter().map(|s| s.to_string()));
+    block.push("/* the vanilla open tags: same match conditions as vanilla PHP, never code here */".into());
+    block.push("<INITIAL>\"<?=\" {".into());
+    block.extend(vanilla("<?=", None));
+    block.push("}".into());
+    block.push("".into());
+    block.push("<INITIAL>\"<?php\"([ \\t]|{NEWLINE}) {".into());
+    block.extend(vanilla("<?php", None));
+    block.push("}".into());
+    block.push("".into());
+    block.push("<INITIAL>\"<?php\" {".into());
+    block.push("\t/* vanilla: an open tag at end of file, or <? + phpX with short tags */".into());
+    block.extend(vanilla("<?php", Some("YYCURSOR == YYLIMIT || CG(short_tags)")));
+    block.push("}".into());
+    block.push("".into());
+    block.push("<INITIAL>\"<?\" {".into());
+    block.extend(vanilla("<?", Some("CG(short_tags)")));
+    block.push("}".into());
+    block.push("".into());
+    lines.splice(start..end, block);
+    eprintln!("  [open-tag] open tags scrambled; vanilla open tags: {}",
+        if mode == OpenTag::Trap { "trap (ParseError)" } else { "inert (inline HTML, logged)" });
+    true
+}
+
 /// C string literal for `s` (ASCII lexemes only).
 fn c_str(s: &str) -> String {
     let mut o = String::from("\"");
@@ -724,7 +909,8 @@ fn patch_internal_default_values(php_src: &std::path::Path, map: &BTreeMap<Strin
         Err(e) => { warn!("  [defaults] WARNING: cannot read {}: {}", path.display(), e); return; }
     };
     let mut syms: Vec<(&String, &String)> = map.iter()
-        .filter(|(k, _)| k.as_str() != "?>" && !k.chars().next().map(|c| c.is_ascii_alphabetic()).unwrap_or(false))
+        .filter(|(k, _)| k.as_str() != "?>" && !k.starts_with("<?")
+            && !k.chars().next().map(|c| c.is_ascii_alphabetic()).unwrap_or(false))
         .collect();
     syms.sort_by(|a, b| b.0.len().cmp(&a.0.len())); // longest match first
     let kws: Vec<(&String, &String)> = map.iter()
@@ -817,8 +1003,11 @@ fn patch_internal_default_values(php_src: &std::path::Path, map: &BTreeMap<Strin
     let mut out = src.replacen(anchor, &format!("{}{}", c, anchor), 1);
     out = out.replacen("\tzend_string *code = zend_string_concat3(\n\t\t".to_string().as_str(),
         "\tzend_string *ee_dv = ee_translate_default(default_value);\n\tzend_string *code = zend_string_concat3(\n\t\t", 1);
+    // the default-value source starts in INITIAL state, so with --open-tag it
+    // must open with the dialect's tag (a vanilla `<?php` would be trapped)
+    let open = match map.get("<?php") { Some(t) => c_str(&format!("{} ", t)), None => "\"<?php \"".to_string() };
     out = out.replacen(old_concat,
-        "\"<?php \", sizeof(\"<?php \") - 1, ZSTR_VAL(ee_dv), ZSTR_LEN(ee_dv), EE_SEMI, sizeof(EE_SEMI) - 1);\n\tzend_string_release(ee_dv);", 1);
+        &format!("{o}, sizeof({o}) - 1, ZSTR_VAL(ee_dv), ZSTR_LEN(ee_dv), EE_SEMI, sizeof(EE_SEMI) - 1);\n\tzend_string_release(ee_dv);", o = open), 1);
     if !out.contains("zend_string *ee_dv = ee_translate_default") {
         warn!("  [defaults] WARNING: concat site not patched");
         return;

@@ -63,7 +63,15 @@ cp $W/list $R/list.txt
 KNOWN="${KNOWN:-$D/zend-known-divergences-$PHP_MINOR.txt}"
 [ -f "$KNOWN" ] || { echo "no known-divergence list $KNOWN for PHP $PHP_MINOR"; exit 1; }
 { sed 's/\t.*//; s/$/\trun/' $R/mismatches-run.txt; sed 's/\t.*//; s/$/\topcodes/' $R/mismatches-opcodes.txt; } | sort > $R/actual.txt
-grep -v '^#' "$KNOWN" | cut -f1,2 | sort > $R/known.txt
+# secret open tags (SCRAMBLE_OPEN_TAG): plus their own by-design divergences
+KNOWN_OT="${KNOWN_OPEN_TAG:-$D/zend-known-divergences-$PHP_MINOR-open-tag.txt}"
+if grep -q '^  "<?php":' $DICT; then
+    [ -f "$KNOWN_OT" ] || { echo "no open-tag known-divergence list $KNOWN_OT for PHP $PHP_MINOR"; exit 1; }
+    echo "== dialect has secret open tags: adding $(grep -vc '^#' "$KNOWN_OT") divergences from $(basename "$KNOWN_OT") =="
+else
+    KNOWN_OT=/dev/null
+fi
+cat "$KNOWN" "$KNOWN_OT" | grep -v '^#' | cut -f1,2 | sort > $R/known.txt
 comm -23 $R/actual.txt $R/known.txt > $R/unexpected.txt
 comm -13 $R/actual.txt $R/known.txt > $R/stale.txt
 echo "== known by-design divergences: $(wc -l < $R/known.txt); unexpected mismatches: $(wc -l < $R/unexpected.txt); listed-but-now-identical: $(wc -l < $R/stale.txt) ==" | tee -a $R/summary.txt

@@ -381,9 +381,23 @@ class TokenAwareTransformer {
         // Syntax factor: PHP open/close tags. The token content carries trailing
         // whitespace (e.g. "<?php\n"); rewrite only the tag marker, preserving
         // the rest so output spacing is byte-identical.
-        if ($type === T_OPEN_TAG && isset($this->dictionary['<?php'])
-                && strncmp($content, '<?php', 5) === 0) {
-            return $this->dictionary['<?php'] . substr($content, 5);
+        // Open tags are only in the map with SCRAMBLE_OPEN_TAG (opt-in). Every
+        // spelling maps to the dialect's tag: `<?php` (any case, followed by
+        // the one blank/newline the token includes, or by end of file) and
+        // the short `<?` (token text exactly "<?", with short_open_tag on;
+        // the dialect's tag rule does not need a blank after it). `<?=` maps
+        // to the dialect's echo tag.
+        if ($type === T_OPEN_TAG && isset($this->dictionary['<?php'])) {
+            if (strncasecmp($content, '<?php', 5) === 0) {
+                return $this->dictionary['<?php'] . substr($content, 5);
+            }
+            if (strncmp($content, '<?', 2) === 0) {
+                return $this->dictionary['<?php'] . substr($content, 2);
+            }
+        }
+        if ($type === T_OPEN_TAG_WITH_ECHO && isset($this->dictionary['<?='])
+                && strncmp($content, '<?=', 3) === 0) {
+            return $this->dictionary['<?='] . substr($content, 3);
         }
         if ($type === T_CLOSE_TAG && isset($this->dictionary['?>'])
                 && strncmp($content, '?>', 2) === 0) {

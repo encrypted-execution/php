@@ -40,6 +40,12 @@
 #     Vanilla CLI + module, /var/www/html served directly: byte-for-byte the
 #     upstream image, with NO injection protection. Logs a loud warning.
 #
+#   SCRAMBLE_OPEN_TAG=true|inert (opt-in, default false): the dialect also has
+#     secret open tags; a vanilla `<?php` / `<?=` is trapped (true: ParseError
+#     "encrypted-execution: vanilla PHP open tag ...") or inert (served as
+#     inline HTML, logged). Read by ee-build-dialect; baked dialects take it
+#     from --build-arg SCRAMBLE_OPEN_TAG.
+#
 # Then hands off to upstream's docker-php-entrypoint (CMD apache2-foreground).
 set -Eeuo pipefail
 
@@ -202,6 +208,13 @@ if ! is_off "${SCRAMBLE_ON_START:-true}"; then
     esac
     [ -s "$TOKEN_MAP" ] || die "token map $TOKEN_MAP missing"
     log "dialect fingerprint: $(sha256sum "$TOKEN_MAP" | cut -c1-16)"
+    # opt-in secret open tags (SCRAMBLE_OPEN_TAG): asked for, the dialect must
+    # have them (a baked dialect or a reused per-container one may not)
+    if grep -q '^  "<?php":' "$TOKEN_MAP"; then
+        log "open tags: secret (this dialect's own <?php / <?=)"
+    elif ! is_off "${SCRAMBLE_OPEN_TAG:-false}"; then
+        die "SCRAMBLE_OPEN_TAG=${SCRAMBLE_OPEN_TAG} but this dialect has no secret open tag (baked without --build-arg SCRAMBLE_OPEN_TAG, or a container first started without it)"
+    fi
 
     # 1. scrambled interpreter, then prove it is live and rejects vanilla PHP
     activate "$BINDIR/php.scrambled" "$BINDIR/php"
@@ -213,7 +226,9 @@ if ! is_off "${SCRAMBLE_ON_START:-true}"; then
     # working interpreter that speaks exactly this map's dialect.
     # (keywords: if/echo, operators: ===, symbols: ( ) { } ;)
     pdir="$(mktemp -d)"
-    printf '<?php if (1 === 1) { echo "ee-dialect-ok"; }\n' > "$pdir/vanilla.php"
+    # (the marker is concatenated, so source echoed as inline HTML, e.g. with
+    # SCRAMBLE_OPEN_TAG=inert, never contains it)
+    printf '<?php if (1 === 1) { echo "ee-dialect" . "-ok"; }\n' > "$pdir/vanilla.php"
     "$VANILLA_PHP" "$TRANSFORMER" "$pdir/vanilla.php" "$pdir/dialect.php" "$TOKEN_MAP" >/dev/null
     # (output captured first: `cmd | grep -q` under pipefail can misreport a match)
     vout="$("$BINDIR/php" -n "$pdir/vanilla.php" 2>&1 || true)"
@@ -247,7 +262,7 @@ if ! is_off "${SCRAMBLE_ON_START:-true}"; then
             // no keywords factor: symbol lexemes (may be tail-merged by the linker)
             $n = 0;
             foreach ($map as $from => $to) {
-                if ($from === "?>") continue;   // the close tag is not in that table
+                if ($from === "?>" || str_starts_with($from, "<?")) continue;   // the tags are not in that table
                 $n++;
                 if (strpos($bin, $to . "\0") === false) { fwrite(STDERR, "missing lexeme for $from\n"); exit(1); }
             }

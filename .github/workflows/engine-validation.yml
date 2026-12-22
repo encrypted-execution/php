@@ -9,6 +9,8 @@ name: Dialect validation
 #     divergence                                         (difftest/zend-diff.sh)
 #   * drop-in over HTTP through Apache: OFF vs ON byte-identical, injection
 #     control/attack, default ON, mounted source isolation  (tests/dropin-test.sh)
+#   * the same, again, on images built with SCRAMBLE_OPEN_TAG=true (opt-in
+#     secret open tags); zend-diff adds zend-known-divergences-*-open-tag.txt
 #
 # No path filter on PRs: "Toy validation (all factors, ...)" is a REQUIRED
 # check on main. Every <version>/<suite>/apache variant is built and tested
@@ -85,6 +87,48 @@ jobs:
         run: |
           set -euo pipefail
           for d in [0-9]*/*/apache; do echo "== $d"; IMG="ee-php:${d//\//-}-ci" engine/tests/dropin-test.sh; done
+
+      # SCRAMBLE_OPEN_TAG (opt-in secret open tags). The steps above ran the
+      # default image (flag off) and are unchanged; these build the same
+      # variants with --build-arg SCRAMBLE_OPEN_TAG=true (the PHP build stage
+      # is cached, so only the dialect is rebuilt) and run the dialect suites
+      # on them, zend-diff with the open-tag known-divergence list added.
+      - name: "Open tag: build images with SCRAMBLE_OPEN_TAG=true"
+        shell: bash
+        run: |
+          set -euo pipefail
+          for d in [0-9]*/*/apache; do
+            echo "::group::build $d"
+            docker build -f "$d/Dockerfile" \
+              --build-arg SCRAMBLE_FACTORS=all --build-arg SCRAMBLE_OPEN_TAG=true \
+              --build-arg SCRAMBLE_SEED="ci-ot-${{ github.run_id }}-${{ matrix.runner }}-$d" \
+              -t "ee-php:${d//\//-}-ci-ot" .
+            echo "::endgroup::"
+            docker run --rm --entrypoint sh "ee-php:${d//\//-}-ci-ot" -c \
+              'grep "\"<?" /var/lib/encrypted-execution/token-map.json >/dev/null && echo "secret open tags in the baked dialect: yes"'
+          done
+
+      - name: "Open tag: toy programs, regression corpus, drop-in HTTP (SCRAMBLE_OPEN_TAG=true)"
+        shell: bash
+        run: |
+          set -euo pipefail
+          for d in [0-9]*/*/apache; do
+            echo "== $d"; t="ee-php:${d//\//-}-ci-ot"
+            IMG="$t" engine/tests/validate.sh
+            docker run --rm -v "$PWD/engine/difftest:/difftest:ro" "$t" /difftest/cases.sh
+            IMG="$t" engine/tests/dropin-test.sh
+          done
+
+      - name: "Open tag: PHP language tests differential (SCRAMBLE_OPEN_TAG=true)"
+        shell: bash
+        run: |
+          set -euo pipefail
+          for d in [0-9]*/*/apache; do
+            echo "== $d"; t="${d//\//-}"
+            mkdir -p "$RUNNER_TEMP/zend-ot-$t"
+            docker run --rm -v "$PWD/engine/difftest:/difftest:ro" -v "$RUNNER_TEMP/zend-ot-$t:/results" \
+              "ee-php:$t-ci-ot" /difftest/zend-diff.sh 2>&1 | sed '/^  [0-9]*\/[0-9]*$/d'
+          done
 
       - name: Upload zend-diff results on failure
         if: failure()

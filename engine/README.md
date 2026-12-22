@@ -29,10 +29,11 @@ boundary.
 | operators | `->`, `===`, `=>`, `&&`, `++`, `<<`, ... (34), plus the PHP 8.5 pipe `\|>` | ✅ working |
 | symbols   | `{ } ( ) ; , @ ~ ! % \| ^ = + - *` (16, incl. curly braces) | ✅ working |
 | syntax    | close tag `?>` | ✅ working |
+| open tag (opt-in: `--open-tag`, `SCRAMBLE_OPEN_TAG`, not part of `all`) | `<?php` / short `<?` and `<?=`; vanilla open tags trapped or inert, and logged | ✅ working, off by default |
 
 **Intentionally left literal** (recognised by the Zend scanner/compiler via
 hard-coded C or literal-string checks, so a grammar edit alone cannot move
-them): the open tag `<?php`, type casts `(int)`/`(array)`/… , and every token
+them): the open tag `<?php` (unless `--open-tag`: below), type casts `(int)`/`(array)`/… , and every token
 of a *simple* string interpolation (`"$o->p"`, `"$a[-1]"`, `"$a[key]"`,
 `"$o?->p"`, in strings, heredocs and backticks). A `//`/`#` comment that ends
 at a close tag is rewritten as an equivalent `/* */` comment (line numbers
@@ -48,6 +49,47 @@ values, which the engine compiles from source strings at runtime
 (`htmlspecialchars($s, double_encode: false)`).
 See `docs/symbol-scrambling.md` for why the previous "symbol scrambling is
 impossible" conclusion was a methodology artifact, not a language limit.
+
+### Open tags (`--open-tag trap|inert`, opt-in)
+The open tag is not only a grammar rule: the INITIAL-state inline-HTML fast
+path decides in C where HTML ends (`<?=`, `<?php` + blank, `<?` with
+`short_open_tag`). The scrambler therefore replaces the four INITIAL rules
+and patches that test: the dialect's tags `<?xxxxxxxxx` (open; consumes one
+following blank or newline, like `<?php`, but does not need one, so a short
+`<?echo` maps cleanly) and `<?yyyyyyyyy` (echo) open PHP, and the vanilla
+spellings keep their vanilla match conditions but never open PHP: `trap`
+throws a ParseError, `inert` lets them be inline HTML; both write one
+`encrypted-execution: vanilla PHP open tag` line to the error log (PARSER mode
+only: `token_get_all()`/`highlight_*()` of vanilla source just see inline
+HTML). The engine's own runtime compile that starts at an open tag (internal
+default values, `zend_API.c`) gets the dialect's tag. The draws come after
+every other lexeme, so with the option off a seed gives exactly the dialect it
+gave before.
+
+Compatibility (measured, PHP 8.5 + WordPress 7.2):
+* unchanged: mixed HTML/PHP templates, several blocks per file, `?>` eating
+  its newline (headers), files ending without `?>` or with a bare `<?php`, BOM,
+  `<?php` in strings/heredocs/comments, CLI shebang scripts, `php -l`/`-w`,
+  opcache, `include`/`require` of transformed files, PEAR/pecl;
+* `token_get_all()` of dialect source: `T_OPEN_TAG` text is the secret tag;
+  with `TOKEN_PARSE` the dialect's echo tag is reported as `T_ECHO` (the
+  tokenizer recognises `<?=` by its length); highlight/tokenize of vanilla
+  source strings sees inline HTML (zend-diff: `open-tag-tokenizer`);
+* vanilla PHP produced at runtime (generated includes, `auto_prepend_file`
+  outside the app, phar stubs, `data://` includes) is trapped instead of
+  failing later (`open-tag-runtime`). Phar archives built by vanilla PHP were
+  already not runnable (their stub is vanilla);
+* code that reads PHP file headers with a regex anchored on `<?php`: WordPress
+  `get_file_data()` (`/^(?:[ \t]*<\?php)?[ \t\/*#@]*Plugin Name:/`) loses a
+  header written on the open tag's line (`<?php /* Template Name: Wide */ ?>`,
+  common in page templates; `<?php // Plugin Name: X`), so such a template
+  or plugin is no longer listed. Headers on their own line (the usual docblock,
+  WordPress core, bundled plugins and themes) are unaffected;
+* glue that builds PHP by prefixing `<?php` to a snippet and stripping it from
+  the transformer output must strip the dialect's tag instead (the WordPress
+  image's `WORDPRESS_CONFIG_EXTRA` translation does this and fails closed
+  until it is adapted);
+* `short_open_tag` must match between transforming and serving (as before).
 
 ## Validated on real software
 Beyond the toys, the exact same scrambler + transformer run a **full scrambled
