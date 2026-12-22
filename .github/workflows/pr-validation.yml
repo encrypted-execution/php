@@ -80,6 +80,14 @@ jobs:
             echo "::group::$d"; IMG="ee-php:${d//\//-}-pr" engine/tests/app-exclude-test.sh; echo "::endgroup::"
           done
 
+      - name: Blocked injections logged (log_errors on; dropped vanilla file -> Parse error in docker logs; control with log_errors off; quiet start-up; CLI)
+        shell: bash
+        run: |
+          set -euo pipefail
+          for d in [0-9]*/*/apache; do
+            echo "::group::$d"; IMG="ee-php:${d//\//-}-pr" engine/tests/logging-test.sh; echo "::endgroup::"
+          done
+
       - name: SCRAMBLE_OPEN_TAG (opt-in secret open tags; byte-identical app with short_open_tag On/Off, vanilla <?php / <?= / LFI trapped + logged, inert mode, cross-container, flag off unchanged, fail closed)
         shell: bash
         run: |

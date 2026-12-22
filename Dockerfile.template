@@ -82,6 +82,8 @@ COPY --from=scrambler /php-scrambler /usr/local/bin/php-scrambler
 COPY engine/transformer/transform.php /usr/local/bin/ee-transform.php
 COPY engine/scripts/ee-build-dialect.sh /usr/local/bin/ee-build-dialect
 COPY engine/scripts/docker-ee-entrypoint.sh /usr/local/bin/docker-ee-entrypoint
+# log_errors=On: a blocked injection (a Parse error) reaches `docker logs`
+COPY engine/conf/encrypted-execution-logging.ini /usr/local/etc/php/conf.d/encrypted-execution-logging.ini
 
 # Snapshot the upstream (vanilla) interpreter. It stays live at rest, so
 # derived-image builds behave exactly like upstream; the entrypoint swaps in
