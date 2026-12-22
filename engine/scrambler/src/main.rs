@@ -825,7 +825,7 @@ fn patch_open_tag(lines: &mut Vec<String>, open: &str, echo: &str, mode: OpenTag
         if let Some(c) = cond { v.push(format!("\tif ({}) {{", c)); }
         // PARSER mode only (compiling code; not token_get_all/highlight). The
         // line goes to the error log whatever log_errors/display_errors say
-        // (the image ships no php.ini: log_errors is off by default).
+        // (so it survives a user turning log_errors off).
         let what = if mode == OpenTag::Trap { "rejected" } else { "served as inline HTML" };
         v.push(format!("{}if (PARSER_MODE()) {{", ind));
         v.push(format!("{}	extern void php_log_err_with_severity(const char *, int);", ind));

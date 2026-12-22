@@ -57,6 +57,10 @@ curl -s http://localhost:8080/evil.php
 # <b>Parse error</b>:  syntax error, unexpected double-quoted string &quot;pw&quot; ...
 # rejected by the parser: "pwned" is never printed
 
+docker logs ee-demo 2>&1 | grep 'PHP Parse error'
+# [php:error] [pid 42] [client 172.17.0.1:51234] PHP Parse error:  syntax error, ... in /var/www/scrambled/evil.php on line 1
+# the blocked attempt is in the container log (detection signal)
+
 curl -s http://localhost:8080/
 # Hello, world! (PHP 8.5.14)          <- your app keeps working
 
@@ -213,14 +217,14 @@ docker logs ee-ot 2>&1 | grep 'vanilla PHP open tag'
 | Value | A vanilla `<?php` / `<?=` (and `<?` with `short_open_tag`) |
 |---|---|
 | `false` (default) | unchanged: the open tag is vanilla, the code after it is a Parse error |
-| `true` | **trap**: a ParseError with the message above; nothing runs. One `encrypted-execution: vanilla PHP open tag ... rejected` line goes to the error log on every attempt, whatever `log_errors` says (the image has no `php.ini`, so `log_errors` is off and today's Parse errors are not logged) |
+| `true` | **trap**: a ParseError with the message above; nothing runs. One `encrypted-execution: vanilla PHP open tag ... rejected` line goes to the error log on every attempt, even if you turn `log_errors` off (the ParseError itself is logged too, like every blocked injection: below) |
 | `inert` | served as plain HTML (the attacker sees their own source; nothing runs) and logged the same way (`... served as inline HTML`) |
 
 What it adds, honestly: with all factors on, vanilla code after a vanilla
 `<?php` already fails to parse, so this is not a new block for dropped files.
 It adds (1) a log line that names the attack (a dropped web shell, a poisoned
 log or upload reached through a file-inclusion bug, `include` of `data://`)
-instead of a generic Parse error that may not be logged at all; (2) a gate in
+instead of a generic Parse error; (2) a gate in
 front of *every* file that does not depend on which tokens the payload uses,
 which matters for reduced `SCRAMBLE_FACTORS`; (3) one more secret, but it is
 in the first bytes of every served file, so anyone who can read one served
@@ -246,6 +250,19 @@ Notes:
   open tag's line (`<?php /* Template Name: Wide */ ?>`: the template is no
   longer listed). See the compatibility notes in
   [`engine/README.md`](engine/README.md).
+
+## Blocked injections are logged
+
+Upstream's image ships no `php.ini`, so `log_errors` is off and a Parse error
+is only shown to the client. This image adds
+`/usr/local/etc/php/conf.d/encrypted-execution-logging.ini` with
+`log_errors = On` (nothing else): the Parse error that rejects injected
+vanilla PHP is written to Apache's error log, which is the container's stderr,
+so it is in `docker logs` with the client address (see "See the defense work"
+above). The CLI logs to stderr as well (it still displays errors on stdout, as
+upstream; the log line is an extra `PHP Parse error: ...` on stderr).
+`display_errors` is unchanged. To turn logging off, set `log_errors = Off` in a
+later conf.d file (e.g. `zz-logging.ini`) or in a `php.ini`.
 
 ## Build your own with a private seed
 
@@ -363,6 +380,9 @@ and runs:
   never transformed, vanilla PHP in them does not run (control: without the
   exclusion it would), writes persist, unsafe entries stop the container;
 * `engine/tests/dropin-test.sh`: the same app scrambled vs not, byte-identical over HTTP;
+* `engine/tests/logging-test.sh`: a dropped vanilla file is rejected and its
+  Parse error is in `docker logs` (control: with `log_errors = Off` it is not);
+  start-up logs no PHP errors; the CLI displays on stdout and logs on stderr;
 * `engine/tests/open-tag-test.sh`: `SCRAMBLE_OPEN_TAG`: a template-heavy app
   byte-identical to unscrambled with `short_open_tag` on and off; a dropped
   `<?php`/`<?=` file and a poisoned file reached through an LFI bug trapped
