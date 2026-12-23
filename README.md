@@ -317,9 +317,11 @@ different `SCRAMBLE_GRAMMAR_SEED`s reject each other's code. It costs about
 plus about 1.5 s for WordPress' transform. Limits:
 
 * the space is small: 49,152 grammars, 15.58 bits;
-* parse errors no longer list the expected tokens or name dialect tokens by
-  their vanilla names. Their line numbers still let an attacker who sees them
-  probe the grammar (about 17 probes), so keep `display_errors` off;
+* parse errors are not shown to clients: with a scrambled grammar the
+  entrypoint sets `display_errors = Off` (they are logged; a visible error's
+  line number would let a visitor probe the grammar in about 17 requests).
+  `EE_DISPLAY_ERRORS=on` shows them again for debugging. The messages also
+  drop the expected-token list and name tokens by their dialect spelling;
 * expression statements keep PHP's structure.
 
 Details: [`engine/docs/grammar-scrambling.md`](engine/docs/grammar-scrambling.md).
@@ -376,6 +378,7 @@ with a new seed whenever you want to rotate the dialect.
 | `--build-arg SCRAMBLE_OPEN_TAG` | `false` | The same for the baked dialect, and the default of `SCRAMBLE_OPEN_TAG` in the image |
 | `SCRAMBLE_GRAMMAR` | `false` | Opt-in grammar scrambling (below): the dialect also has its own statement structure |
 | `SCRAMBLE_GRAMMAR_SEED` | derived from `SCRAMBLE_SEED` | Seed for the grammar alone (same spelling, different grammar; keep it secret) |
+| `EE_DISPLAY_ERRORS` | empty | With a scrambled grammar, `display_errors` is forced `Off` (errors are logged). `on` keeps PHP's setting, for debugging only (logs a warning). No effect without a scrambled grammar |
 | `--build-arg SCRAMBLE_GRAMMAR` | `false` | The same for the baked dialect, and the default of `SCRAMBLE_GRAMMAR` in the image |
 
 ## Dialect secrecy inside the container

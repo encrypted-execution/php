@@ -22,7 +22,7 @@ out_off="$(fetch $((P+0)) /tmp/hdr_off.$$)"; printf '%s\n' "$out_off"
 logs_off="$(logs off)"
 
 echo; echo "== mode ON (explicit SCRAMBLE_ON_START=true) =="
-start on $((P+1)) -e SCRAMBLE_ON_START=true -v "$APP:/var/www/html:ro" "$IMG"
+start on $((P+1)) -e SCRAMBLE_ON_START=true "${SHOW_ERRORS[@]}" -v "$APP:/var/www/html:ro" "$IMG"
 wait_http $((P+1)) index.php on
 out_on="$(fetch $((P+1)) /tmp/hdr_on.$$)"; printf '%s\n' "$out_on"
 grep '^\[encrypted-execution\]' <<<"$(logs on)" | sed 's/^/    [log] /'
@@ -36,7 +36,7 @@ rm -rf "$CTRL_APP"
 echo "    response: $(printf '%s' "$inj_off" | head -c 200)"
 
 echo; echo "== injection attack: DEFAULT mode (no SCRAMBLE_ON_START), vanilla file dropped into the served docroot =="
-start injon $((P+3)) -v "$APP:/var/www/html:ro" "$IMG"
+start injon $((P+3)) "${SHOW_ERRORS[@]}" -v "$APP:/var/www/html:ro" "$IMG"
 wait_http $((P+3)) index.php injon
 printf '%s\n' "$PAYLOAD" | docker exec -i "${CNAME_PREFIX}injon" sh -c 'cat > /var/www/scrambled/evil.php'
 inj_on="$(curl -sS "http://127.0.0.1:$((P+3))/evil.php" 2>&1)"

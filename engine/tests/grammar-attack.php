@@ -9,6 +9,11 @@
  *                   dialect spelling in "unexpected token")
  *     MODE control: the same builds with EE_GRAMMAR_KEEP_EXPECTED=1, i.e. PHP's
  *                   vanilla bison messages (what #22 shipped)
+ *     MODE http:    no builds: the running container's own dialect, attacked
+ *                   over HTTP like a visitor (probes dropped into the served
+ *                   tree, only the response bodies read); prefix attack only.
+ *                   With display_errors off (the default when the grammar is
+ *                   scrambled) a body never carries the error.
  *
  * The attacker is as strong as possible short of the secret grammar: it knows
  * the dialect's SPELLING (the lexical token map without its "@grammar."
@@ -82,17 +87,32 @@ function refIndex(int $j): string {
     }
     return (string) $idx;
 }
-[$lex, $truth] = build('target', ['SCRAMBLE_GRAMMAR_SEED' => $targetSeed]);
-$refs = [];
-for ($j = 0; $j < 6; $j++) {
-    [$l, $g] = build("ref$j", ['SCRAMBLE_GRAMMAR_INDEX' => refIndex($j)]);
-    if ($l != $lex) { fwrite(STDERR, "reference $j has another spelling\n"); exit(2); }
-    $refs[$j] = $g;
+if ($mode === 'http') {
+    // the container's live dialect: spelling (known to the attacker) and the
+    // grammar (the secret, only used to score the attack)
+    $lex = json_decode(file_get_contents($MAP), true); $truth = [];
+    foreach ($lex as $k => $v) { if (str_starts_with($k, '@grammar.')) { $truth[substr($k, 9)] = $v; unset($lex[$k]); } }
+} else {
+    [$lex, $truth] = build('target', ['SCRAMBLE_GRAMMAR_SEED' => $targetSeed]);
+    $refs = [];
+    for ($j = 0; $j < 6; $j++) {
+        [$l, $g] = build("ref$j", ['SCRAMBLE_GRAMMAR_INDEX' => refIndex($j)]);
+        if ($l != $lex) { fwrite(STDERR, "reference $j has another spelling\n"); exit(2); }
+        $refs[$j] = $g;
+    }
 }
 file_put_contents("$W/lex.json", json_encode($lex));
 
 function run(string $bin, string $file): string {
-    global $W;
+    global $W, $mode;
+    if ($mode === 'http') {   // a visitor: the response body, as text
+        $name = 'ga-' . basename($file);
+        copy($file, "/var/www/scrambled/$name"); chmod("/var/www/scrambled/$name", 0644);
+        $body = (string) @file_get_contents("http://127.0.0.1/$name", false,
+            stream_context_create(['http' => ['ignore_errors' => true, 'timeout' => 20]]));
+        unlink("/var/www/scrambled/$name");
+        return html_entity_decode(strip_tags($body));
+    }
     return sh("$W/php-$bin -d display_errors=1 -d log_errors=0 -d html_errors=0 " . escapeshellarg($file));
 }
 /** vanilla source -> dialect file (fixed path), with these grammar entries */
@@ -123,6 +143,7 @@ $probes = [
 ];
 
 // ---- fingerprint: one vanilla-order probe per construct, matched against references
+if ($mode !== 'http') {
 $bits = 0.0; $identified = 0; $nprobe = 0; $wrong = 0;
 foreach ($probes as $gname => [$cs, $srcs]) {
     $obs = []; $ref = array_fill(0, 6, []);
@@ -148,13 +169,14 @@ printf("RESULT fingerprint_probes %d\n", $nprobe);
 printf("RESULT fingerprint_identified %d/%d\n", $identified, $nc);
 printf("RESULT fingerprint_bits %.2f/%.2f\n", $bits, $total);
 printf("RESULT fingerprint_wrong %d\n", $wrong);
+}
 
 // ---- prefix oracle: candidate order + a line that is always a syntax error
 $order = ['if' => [], 'altif' => [], 'while' => [], 'do' => [], 'for' => [], 'foreach' => [], 'switch' => [],
           'match' => [], 'try' => [], 'catch' => ['try'], 'function' => [], 'class' => [], 'method' => [], 'closure' => []];
 $src1 = ['if' => 0, 'altif' => 1, 'catch' => 1, 'method' => 1];
 $groupOf = ['altif' => 'if', 'catch' => 'try', 'method' => 'class'];
-$found = []; $nprobe = 0; $recovered = 0;
+$found = []; $nprobe = 0; $recovered = 0; $hits = 0; $guess = 0;
 foreach ($order as $c => $deps) {
     $src = $probes[$groupOf[$c] ?? $c][1][$src1[$c] ?? 0];
     // the sentinel goes in after the transform (vanilla PHP must parse the
@@ -169,13 +191,25 @@ foreach ($order as $c => $deps) {
         file_put_contents($f, "1 1\n", FILE_APPEND);
         $o = run('target', $f); $nprobe++;
         $transcript[] = $o;
-        if (preg_match('/unexpected integer "1"[, ].* on line (\d+)/', $o, $m) && (int) $m[1] === $sentinel) { $hit = $v; break; }
+        if (preg_match('/unexpected integer "1"[, ].* on line (\d+)/', $o, $m) && (int) $m[1] === $sentinel) { $hit = $v; $hits++; break; }
     }
     $found[$c] = $hit;
+    if (end($vs) === $truth[$c]) { $guess++; }   // no probe at all: always guess the last
     if ($hit === $truth[$c]) { $recovered++; }
 }
 printf("RESULT prefix_probes %d\n", $nprobe);
 printf("RESULT prefix_recovered %d/%d\n", $recovered, count($order));
+printf("RESULT prefix_hits %d\n", $hits);
+printf("RESULT prefix_guess_baseline %d/%d\n", $guess, count($order));
+
+if ($mode === 'http') {
+    $bodies = array_filter($transcript, fn ($b) => trim($b) !== '');
+    printf("RESULT http_probes %d\n", count($transcript));
+    printf("RESULT http_bodies_with_error %d\n", count(array_filter($transcript, fn ($b) => preg_match('/syntax error|Parse error|on line \d/', $b))));
+    printf("RESULT http_bodies_nonempty %d\n", count($bodies));
+    file_put_contents("$W/transcript.txt", implode("\n", $transcript));
+    exit(0);
+}
 
 // ---- decode: is a dialect token reported by its vanilla name?
 $decodeTokens = ['if', 'while', 'function', 'echo', 'class', '{', '=', '=>'];

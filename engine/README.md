@@ -144,9 +144,10 @@ In short:
   object;
 * WordPress core transforms in 2.7 s instead of 1.2 s;
 * syntax errors drop bison's `expecting ...` list and name tokens by their
-  dialect spelling, but visible error lines still reveal the grammar to an
-  adaptive attacker (`tests/grammar-errors-test.sh`), so keep
-  `display_errors` off;
+  dialect spelling. Their line numbers would still reveal the grammar to an
+  adaptive attacker, so the entrypoint sets `display_errors = Off` when the
+  grammar is scrambled; errors are logged (`EE_DISPLAY_ERRORS=on` to show
+  them; `tests/grammar-errors-test.sh`);
 * expression statements are not restructured;
 * source that does not parse in vanilla PHP is left in vanilla order.
 

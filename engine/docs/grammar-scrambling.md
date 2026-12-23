@@ -462,9 +462,9 @@ gets none.
 
 ### 8.1 Error messages
 
-The php images ship no `php.ini`, so `display_errors` is effectively on and
-a parse error is printed to whoever sent the code. Vanilla bison messages
-leak twice:
+The php images ship no `php.ini`, so `display_errors` is effectively on, and
+a parse error is printed to whoever sent the code (with a scrambled grammar,
+no longer: see the end of this section). Vanilla bison messages leak twice:
 
 1. **The expected-token list spells the grammar.**
    `syntax error, unexpected token "{", expecting "return"` names the token
@@ -506,8 +506,8 @@ table and the transformer.
 | Prefix oracle: candidate order + a sentinel line `1 1` (15) | 14 of 14 constructs | 14 of 14 constructs |
 
 So hiding the list closes the single-probe readout and the vanilla-name
-translation, and it lowers what a fixed set of probes learns. It does **not**
-stop an adaptive attacker who sees error lines. Hiding the
+translation, and it lowers what a fixed set of probes learns. On its own it
+does **not** stop an adaptive attacker who sees error lines. Hiding the
 `unexpected <X>` part would not help either:
 
 * **The line number is a prefix-acceptance oracle.** Render a construct in a
@@ -518,18 +518,36 @@ stop an adaptive attacker who sees error lines. Hiding the
   where, differs between grammars. That is the 7.58 bits the fingerprint
   still gets.
 
-**The fix is not to show parse errors to the client.** Run with
-`display_errors=Off` and `log_errors=On`, the php.ini-production setting.
-Parse errors then go to the log, where they are a detection signal: code
-written for another dialect, or vanilla code, fails to parse. The images do
-not set this yet, because a php.ini in the base image would change behaviour
-for grammar-off users too. That is an open decision.
+**So, with a scrambled grammar, parse errors are not shown to the client.**
+When the dialect has a scrambled grammar, the entrypoint writes
+`conf.d/zz-encrypted-execution-grammar.ini` with `display_errors = Off`.
+Errors still go to the log (`log_errors = On`, the image's
+`encrypted-execution-logging.ini`), where they are a detection signal: code
+written for another dialect, or vanilla code, fails to parse. Grammar-off
+containers are not touched. `EE_DISPLAY_ERRORS=on` keeps PHP's setting for
+debugging and logs a warning. The `zz-` file sorts after the usual conf.d
+files, so a `php.ini` or an ordinary conf.d file does not turn display back on.
+
+Measured over HTTP (`grammar-errors-test.sh`): the running container's own
+dialect, and an attacker who knows its spelling, drops the 17 prefix probes
+into the served tree and reads only the responses.
+
+| | display_errors Off (default with the grammar) | `EE_DISPLAY_ERRORS=on` (control) |
+|---|---|---|
+| Responses carrying an error | 0 of 17 | 17 of 17 |
+| Oracle hits (sentinel line reached) | 0 | 8 |
+| Constructs recovered | the same as guessing with no probe at all | 14 of 14 |
+| Parse errors in `docker logs` | 17 of 17 | 17 of 17 |
+
+The oracle remains for anyone who can read the logs or run `php` in the
+container. They are inside the trust boundary already.
 
 **Remaining lexical leak (not grammar).** The scanner's own bracket checks,
 `Unmatched '}'` and `Unclosed '(' on line N`, name the vanilla bracket and
 not the dialect one. They print the bracket mapping of the lexical layer.
 They are in `zend_language_scanner.l`, not the parser, so they are outside
-this change. The same `display_errors=Off` fix covers them.
+this change. With a scrambled grammar, `display_errors = Off` hides them as
+well. Without one, they stay visible.
 
 ## 9. The engine's own runtime compiles
 
