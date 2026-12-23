@@ -166,6 +166,9 @@ jobs:
             IMG="$t" engine/tests/dropin-test.sh
             IMG="$t" GSEEDS="1 2 ci-${{ github.run_id }}" engine/tests/grammar-test.sh
             IMG="$t" SAMPLE=400 engine/tests/grammar-conflicts-test.sh
+            # secret open tags on top of the grammar (both layers, as the
+            # WordPress image runs them): header comments on the tag's line
+            IMG="$t" CNAME_PREFIX=grot- engine/tests/open-tag-test.sh
           done
 
       - name: "Grammar: PHP language tests differential (SCRAMBLE_GRAMMAR=true)"

@@ -85,6 +85,7 @@ class TokenAwareTransformer {
     // true when the current source was tokenized with TOKEN_PARSE
     private $parsed = true;
     private $structured = true;
+    private $tagBreaks = [];    // open tags given a newline (see transformToken)
 
     // PHP built-in type names that should NEVER be transformed
     private const TYPE_NAMES = [
@@ -212,6 +213,7 @@ class TokenAwareTransformer {
 
         // Lexical pass: the dialect spelling of every token, in source order.
         $out = [];
+        $this->tagBreaks = [];
         $context = new TransformContext();
 
         for ($i = 0; $i < count($tokens); $i++) {
@@ -246,7 +248,7 @@ class TokenAwareTransformer {
                 fprintf(STDERR, "grammar: %s (file left in vanilla statement order: it will not parse)\n", $e->getMessage());
             }
         }
-        return implode('', $out);
+        return implode('', $this->lineFix($tokens, $out));
     }
 
     /** The dialect's grammar choices ("@grammar.<construct>" => variant). */
@@ -398,6 +400,45 @@ class TokenAwareTransformer {
         }
     }
 
+    /** Token $i is followed, on the same line, by a comment (blanks between). */
+    private function commentFollows(array $tokens, int $i): bool {
+        for ($j = $i + 1; $j < count($tokens); $j++) {
+            $t = $tokens[$j];
+            if (!is_array($t)) { return false; }
+            if ($t[0] === T_COMMENT || $t[0] === T_DOC_COMMENT) { return true; }
+            if ($t[0] !== T_WHITESPACE || strpbrk($t[1], "\r\n") !== false) { return false; }
+        }
+        return false;
+    }
+
+    /**
+     * Grammar off: after each open tag that got a newline (tagBreaks), a line
+     * directive before the next token that is not whitespace or a comment
+     * (or at end of file) puts the scanner back on the original line.
+     * (Grammar on: GrammarRewriter::emit() does this for every drift.)
+     */
+    private function lineFix(array $tokens, array $out): array {
+        if (!$this->tagBreaks) { return $out; }
+        $n = count($tokens);
+        $ln = []; $line = 1;
+        foreach ($tokens as $k => $t) {
+            $ln[$k] = $line;
+            if (is_array($t)) { $line += preg_match_all('/\r\n|\r|\n/', $t[1]); }
+        }
+        foreach ($this->tagBreaks as $i) {
+            for ($j = $i + 1; $j < $n; $j++) {
+                $t = $tokens[$j];
+                if (!is_array($t) || !in_array($t[0], [T_WHITESPACE, T_COMMENT, T_DOC_COMMENT], true)) { break; }
+            }
+            if ($j < $n) {
+                $out[$j] = '/*@line ' . $ln[$j] . '*/' . $out[$j];
+            } else {
+                $out[$n - 1] .= '/*@line ' . $line . '*/';
+            }
+        }
+        return $out;
+    }
+
     private function transformChar($char) {
         // Transform single-character operators if in dictionary
         if (isset($this->dictionary[$char])) {
@@ -420,6 +461,14 @@ class TokenAwareTransformer {
         // to the dialect's echo tag.
         if ($type === T_OPEN_TAG && isset($this->dictionary['<?php'])) {
             if (strncasecmp($content, '<?php', 5) === 0) {
+                // `<?php /* Plugin Name: X */`: WordPress' get_file_data()
+                // finds a header after a vanilla `<?php` on its line, not
+                // after the dialect's tag. Put the comment on its own line;
+                // transform() restores the line numbers (lineFix()).
+                if (in_array(substr($content, 5), [' ', "\t"], true) && $this->commentFollows($tokens, $i)) {
+                    $this->tagBreaks[] = $i;
+                    return $this->dictionary['<?php'] . "\n";
+                }
                 return $this->dictionary['<?php'] . substr($content, 5);
             }
             if (strncmp($content, '<?', 2) === 0) {
