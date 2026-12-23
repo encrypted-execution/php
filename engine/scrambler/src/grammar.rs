@@ -508,14 +508,15 @@ pub fn parse_choice(s: &str) -> Result<BTreeMap<String, String>, String> {
     Ok(m)
 }
 
-/// The line directive the transformer emits before a moved component, so
+/// The line directive the transformer emits before a moved component (and
+/// after a secret open tag it moved a comment away from), so
 /// every token keeps its original line (`__LINE__`, errors, backtraces):
 /// `/*@line N*/` sets the scanner's line counter to N. It is a comment to
 /// vanilla PHP; the dialect's scanner gets this rule (longest match beats the
 /// plain `/*` comment rule).
 pub fn scanner_line_directive_rule() -> Vec<String> {
     vec![
-        "/* encrypted-execution: grammar scrambling line directive (php-scrambler --grammar) */".into(),
+        "/* encrypted-execution: line directive (php-scrambler --grammar, --open-tag) */".into(),
         "<ST_IN_SCRIPTING>\"/*@line \"[0-9]{1,9}\"*/\" {".into(),
         "\tCG(zend_lineno) = (uint32_t) ZEND_STRTOL(yytext + 8, NULL, 10);".into(),
         "\tRETURN_OR_SKIP_TOKEN(T_COMMENT);".into(),

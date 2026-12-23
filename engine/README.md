@@ -92,12 +92,18 @@ Compatibility (measured, PHP 8.5 + WordPress 7.2):
   outside the app, phar stubs, `data://` includes) is trapped instead of
   failing later (`open-tag-runtime`). Phar archives built by vanilla PHP were
   already not runnable (their stub is vanilla);
-* code that reads PHP file headers with a regex anchored on `<?php`: WordPress
-  `get_file_data()` (`/^(?:[ \t]*<\?php)?[ \t\/*#@]*Plugin Name:/`) loses a
-  header written on the open tag's line (`<?php /* Template Name: Wide */ ?>`,
-  common in page templates; `<?php // Plugin Name: X`), so such a template
-  or plugin is no longer listed. Headers on their own line (the usual docblock,
-  WordPress core, bundled plugins and themes) are unaffected;
+* file headers on the open tag's line: WordPress `get_file_data()` reads
+  `Plugin Name:` / `Template Name:` headers with a regex that allows a
+  literal `<?php` before them (`/^(?:[ \t]*<\?php)?[ \t\/*#@]*Plugin Name:/`)
+  but not a secret tag. So when a scrambled open tag is followed on its line
+  by a comment (`<?php /* Template Name: Wide */ ?>`, `<?php // Plugin Name: X`),
+  the transformer writes the tag, a newline, then the comment, and puts a
+  `/*@line N*/` directive (the scanner rule grammar scrambling uses, added
+  whenever the open tag or the grammar is scrambled) before the next token, so
+  `__LINE__`, errors, reflection and opcode line numbers are unchanged
+  (`toy/opentag-app/hdrline*.php`, checked byte-for-byte against vanilla and
+  against WordPress' regex by `tests/open-tag-test.sh`). Without a secret
+  open tag nothing changes;
 * glue that builds PHP by prefixing `<?php` to a snippet and stripping it from
   the transformer output must strip the dialect's tag instead (the WordPress
   image's `WORDPRESS_CONFIG_EXTRA` translation does this and fails closed

@@ -287,9 +287,10 @@ Notes:
 * Code that looks for the literal `<?php` in your served files sees the secret
   tag instead: regexes over PHP source, `token_get_all()` (its `T_OPEN_TAG`
   text is the secret tag), tools that build PHP from a template and strip a
-  known `<?php` prefix, and WordPress' `get_file_data()` for a header on the
-  open tag's line (`<?php /* Template Name: Wide */ ?>`: the template is no
-  longer listed). See the compatibility notes in
+  known `<?php` prefix. A comment on the open tag's line
+  (`<?php /* Template Name: Wide */ ?>`) is moved to a line of its own, with
+  a line directive that keeps every line number exact, so header readers such
+  as WordPress' `get_file_data()` still find it. See the compatibility notes in
   [`engine/README.md`](engine/README.md).
 
 ## Grammar scrambling (opt-in): `SCRAMBLE_GRAMMAR`

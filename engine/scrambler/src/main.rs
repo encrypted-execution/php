@@ -731,20 +731,26 @@ fn main() {
     if args.grammar {
         let choice = pick_grammar(&args, &mut rng);
         patch_parser_file(&args, &choice);
-        // the line directive the transformer emits before a moved component
+        for (k, v) in &choice {
+            grammar_entries.push((format!("@grammar.{}", k), v.clone()));
+        }
+        counts.insert("grammar", (choice.len(), 0));
+    }
+    // The line directive `/*@line N*/`: the grammar rewrite emits it before a
+    // moved component; with a secret open tag the transformer emits it after
+    // `<?tag` + a newline it inserts before a comment on the tag's line (so a
+    // `Plugin Name:` header stays first on its line). Neither option on: the
+    // scanner is untouched.
+    if args.grammar || args.open_tag != OpenTag::Off {
         let anchor = "<ST_IN_SCRIPTING,ST_LOOKING_FOR_PROPERTY>\"/*\"|\"/**\"{WHITESPACE} {";
         match lines.iter().position(|l| l.trim_end() == anchor) {
             Some(i) => { lines.splice(i..i, grammar::scanner_line_directive_rule()); }
             None => {
                 // without the directive the transformer cannot keep line numbers
-                eprintln!("php-scrambler: [grammar] comment rule not found: cannot add the line directive");
+                eprintln!("php-scrambler: comment rule not found: cannot add the line directive");
                 exit(3);
             }
         }
-        for (k, v) in &choice {
-            grammar_entries.push((format!("@grammar.{}", k), v.clone()));
-        }
-        counts.insert("grammar", (choice.len(), 0));
     }
 
     // Write patched scanner.

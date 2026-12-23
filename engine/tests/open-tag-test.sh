@@ -17,6 +17,10 @@
 #   cross     container A's transformed payload runs in A. In B (another
 #             secret tag) it never runs: trapped as a vanilla short `<?` tag
 #             with short_open_tag On, inline HTML (echoed) with it Off
+#   headers   a comment on the open tag's line (`<?php /* Template Name: X */`)
+#             is moved to its own line in the served file, so WordPress'
+#             get_file_data() still finds the header; __LINE__, getLine() and
+#             reflection lines stay exact (the pages above are byte-identical)
 #   off       SCRAMBLE_OPEN_TAG unset (the default): no tag in the token map,
 #             served files keep `<?php`, a vanilla payload is the usual Parse
 #             error (not the trap)
@@ -31,7 +35,7 @@ APP="$ENGINE_DIR/toy/opentag-app"
 P=$PORT_BASE
 MAP=/var/lib/encrypted-execution/token-map.json
 TRAP='encrypted-execution: vanilla PHP open tag'
-PAGES="index mixed short bom eoftag eoftag2 hdr xml"
+PAGES="index mixed short bom eoftag eoftag2 hdr xml hdrline hdrline2 hdreof"
 ECHO_PAYLOAD='<?= "INJ" . "ECTED" ?>'
 POISON='GET /<?php echo "INJ" . "ECTED"; ?> HTTP/1.1'
 SOT_OFF="$(mktemp)"; printf 'short_open_tag=Off\n' > "$SOT_OFF"; chmod a+r "$SOT_OFF"
@@ -71,6 +75,13 @@ wait_http $((P+2)) index.php a
 snap_a="$(snapshot $((P+2)))"
 tag_a="$(tags a)"
 head_a="$(docker exec "${CNAME_PREFIX}a" head -c 40 /var/www/scrambled/lfi.php)"
+# WordPress' get_file_data() header regex, on the served (transformed) files
+wp_hdr="$(docker exec "${CNAME_PREFIX}a" php.vanilla -r '
+    foreach (["hdrline" => "Template Name", "hdrline2" => "Plugin Name", "hdreof" => "Plugin Name"] as $f => $h) {
+        $d = file_get_contents("/var/www/scrambled/$f.php", false, null, 0, 8192);
+        preg_match("/^(?:[ \t]*<\?php)?[ \t\/*#@]*" . preg_quote($h, "/") . ":(.*)$/mi", $d, $m);
+        echo "$f=", trim(preg_replace("/\s*(?:\*\/|\?>).*/", "", $m[1] ?? "")), ";";
+    }')"
 logs a | grep '^\[encrypted-execution\]' | grep -v '  build:' | sed 's/^/    [log] /'
 echo "    secret tags (open, echo): $tag_a"
 drop a /var/www/scrambled/evil.php "$PAYLOAD"
@@ -154,6 +165,9 @@ if [[ "$open_a" == '<?'?* ]] && [[ "$echo_a" == '<?'?* ]] && [ "$open_a" != "$ec
         && [ "${head_a:0:${#open_a}}" = "$open_a" ] && ! grep -q '<?php' <<<"$head_a"; then
     pass "served files open with the dialect's secret tag ($open_a...), not <?php"
 else fail "secret tag missing from the map or the served file ($tag_a / $head_a)"; fi
+if [ "$wp_hdr" = "hdrline=Wide;hdrline2=Line Comment;hdreof=Eof;" ]; then
+    pass "headers on the open tag's line are found by get_file_data()'s regex in the served files ($wp_hdr)"
+else fail "header on the open tag's line not found in the served files: $wp_hdr"; fi
 if [ "$open_a" != "$open_b" ] && [ "$open_a" != "$open_c" ] && [ "$open_b" != "$open_c" ]; then
     pass "every container has its own secret tag"
 else fail "containers share a secret tag: $tag_a / $tag_b / $tag_c"; fi
