@@ -404,8 +404,10 @@ gets none.
 * **PHP's language tests** (`difftest/zend-diff.sh`) with grammar on, runtime
   and opcode dumps. Every mismatch is a test that does not parse in vanilla
   PHP either. These are listed in `zend-known-divergences-8.5-grammar.txt`
-  with a category each, or classified mechanically when only bison's
-  `, expecting ...` suffix differs.
+  with a category each. Which syntax-error tests diverge depends on the
+  grammar seed, so zend-diff also accepts, mechanically, a test whose vanilla
+  output is a parse error and where every differing line on both sides is a
+  parse error message.
 * **Negative**: lexical-only code, in vanilla statement order and dialect
   spelling, is rejected (build self-test, entrypoint self-check,
   `grammar-test.sh`).

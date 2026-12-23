@@ -83,21 +83,28 @@ cat "$KNOWN" "$KNOWN_OT" "$KNOWN_GR" | grep -v '^#' | cut -f1,2 | sort -u > $R/k
 comm -23 $R/actual.txt $R/known.txt > $R/unexpected.txt
 rm -f $R/known-auto.txt
 if [ "$KNOWN_GR" != /dev/null ] && [ -s $R/unexpected.txt ]; then
-    # grammar-expected-set, mechanically: the same syntax error at the same
-    # line whose only difference is bison's ", expecting ..." suffix (the
-    # follow sets depend on the grammar seed, so the list cannot be complete)
-    noexp() { sed -E 's/, expecting "[^"]*"( or "[^"]*")*//g' "$1" 2>/dev/null; }
+    # Mechanically (the set depends on the grammar seed, so a list cannot be
+    # complete): a test whose source is a syntax error under vanilla PHP is a
+    # syntax error in the dialect too, but its message differs. Either only
+    # bison's ", expecting ..." suffix ("grammar-expected-set"), or the
+    # transformer could not restructure invalid code and the dialect rejects
+    # an earlier construct ("grammar-unparsed"). Accepted only if every line
+    # that differs, on both sides, is a parse error message.
+    perr() { # a b: every differing line is a parse error
+        diff "$1" "$2" 2>/dev/null | grep '^[<>]' | grep -qv 'Parse error\|syntax error' && return 1
+        grep -q 'Parse error\|syntax error' "$1"
+    }
+    same_or_absent() { { [ ! -e "$1" ] && [ ! -e "$2" ]; } || cmp -s "$1" "$2"; }
+    same_or_perr() { same_or_absent "$1" "$2" || perr "$1" "$2"; }
     while IFS=$'\t' read -r c kind; do
         if [ "$kind" = run ]; then a=$R/v1; b=$R/s; else a=$R/opv; b=$R/ops; fi
-        if grep -q 'syntax error' "$a/$c.out" && cmp -s <(noexp "$a/$c.out") <(noexp "$b/$c.out") \
-           && cmp -s <(noexp "$a/$c.err") <(noexp "$b/$c.err"); then
+        if perr "$a/$c.out" "$b/$c.out" && same_or_perr "$a/$c.err" "$b/$c.err" && same_or_absent "$a/$c.rc" "$b/$c.rc"; then
             printf '%s\t%s\n' "$c" "$kind" >> $R/known-auto.txt
         else printf '%s\t%s\n' "$c" "$kind"; fi
     done < $R/unexpected.txt > $R/unexpected.tmp
     mv $R/unexpected.tmp $R/unexpected.txt
-    [ -s $R/known-auto.txt ] && echo "== grammar-expected-set (only the \", expecting ...\" suffix of a syntax error differs), not listed: $(wc -l < $R/known-auto.txt) ==" | tee -a $R/summary.txt
+    [ -s $R/known-auto.txt ] && echo "== grammar: vanilla syntax-error tests whose parse error message differs (not listed, checked line by line): $(wc -l < $R/known-auto.txt) ==" | tee -a $R/summary.txt
 fi
-comm -13 $R/actual.txt $R/known.txt > $R/stale.txt
 echo "== known by-design divergences: $(wc -l < $R/known.txt); unexpected mismatches: $(wc -l < $R/unexpected.txt); listed-but-now-identical: $(wc -l < $R/stale.txt) ==" | tee -a $R/summary.txt
 if [ -s $R/stale.txt ]; then echo "(info) listed divergences that no longer occur (flaky-excluded or fixed):"; cat $R/stale.txt; fi
 if [ -s $R/unexpected.txt ]; then
