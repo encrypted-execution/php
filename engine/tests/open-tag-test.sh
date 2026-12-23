@@ -132,7 +132,14 @@ fi
 rm -f "$SOT_OFF"
 
 echo; echo "== results =="
+# with a scrambled grammar (SCRAMBLE_GRAMMAR image) a syntax error's message
+# differs from vanilla only in bison's ", expecting ..." suffix (the corpus
+# has one deliberate syntax error, xml.php with short_open_tag On)
+GRAMMAR=0
+docker run --rm --entrypoint sh "$IMG" -c "grep -q '\"@grammar\\.' $MAP" && GRAMMAR=1
+noexp() { if [ $GRAMMAR = 1 ]; then sed -E 's/, expecting &quot;[^&]*&quot;( or &quot;[^&]*&quot;)*//g'; else cat; fi; }
 same() { # description a b
+    set -- "$1" "$(noexp <<<"$2")" "$(noexp <<<"$3")"
     if [ "$2" = "$3" ] && grep -q '=== index.php 200' <<<"$3" && grep -q 'tail-no-close' <<<"$3"; then pass "$1"
     else fail "$1"; diff <(echo "$2") <(echo "$3") | head -30; fi
 }

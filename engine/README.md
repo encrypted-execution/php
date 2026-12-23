@@ -15,7 +15,7 @@ boundary.
 `Zend/zend_language_scanner.l`, and a bison grammar,
 `Zend/zend_language_parser.y`), so this engine serves as the reference
 implementation for every layer of the technique: lexical renaming in the
-scanner, grammar/syntax changes (in progress, opt-in), entry-point traps (open
+scanner, grammar/syntax changes (opt-in, [below](#grammar-scrambling---grammar-scramble_grammar-opt-in)), entry-point traps (open
 tags), per-instance dialects, and transformation of trusted code. The same
 ideas apply to ISAs, ABIs and the kernel
 ([encrypted-linux](https://github.com/encrypted-execution/encrypted-linux),
@@ -28,7 +28,7 @@ per-site JavaScript dialect in a Chrome fork is planned future work. See
 - `transformer/` — PHP tool: rewrites application source into the dialect using PHP's own tokenizer (run by the vanilla CLI).
 - `scripts/ee-build-dialect.sh` — resets the patched sources, runs the scrambler, regenerates the scanner, recompiles only the scanner, `zend_API` and tokenizer objects (in parallel; `--scanner-opt O1` for the per-container rebuild) and relinks only the CLI and `libphp.so`, installs `php.scrambled` + `libphp.so.scrambled` + the token map (refuses to install an interpreter that still accepts vanilla PHP). Used at image build time (baked dialect) and by the entrypoint at each container's first start (per-container dialect).
 - `scripts/docker-ee-entrypoint.sh` — the images' entrypoint: builds the container's own dialect on first start (default; `SCRAMBLE_DIALECT=baked` skips it), swaps in the scrambled interpreter, self-checks it (fail closed), transforms `/usr/local/lib/php` (PEAR/pecl) and a deep copy of the app, points Apache at the copy.
-- `tests/`       — image tests: `apache-test.sh` (Apache/HTTP/PEAR suite), `per-container-test.sh` (two containers, two dialects, cross-dialect rejection), `dropin-test.sh` (HTTP vanilla-vs-scrambled + injection), `validate.sh` (toy programs).
+- `tests/`       — image tests: `apache-test.sh` (Apache/HTTP/PEAR suite), `per-container-test.sh` (two containers, two dialects, cross-dialect rejection), `dropin-test.sh` (HTTP vanilla-vs-scrambled + injection), `validate.sh` (toy programs), `grammar-test.sh` (grammar seeds, negative/control/cross-container), `grammar-conflicts-test.sh` (LALR(1) proof over every grammar), `flag-off-identity-test.sh` (opt-in flags off = published image).
 - `difftest/`    — differential tests against vanilla PHP (below).
 - `toy/`         — validation programs and demo apps.
 
@@ -42,6 +42,7 @@ per-site JavaScript dialect in a Chrome fork is planned future work. See
 | symbols   | `{ } ( ) ; , @ ~ ! % \| ^ = + - *` (16, incl. curly braces) | ✅ working |
 | syntax    | close tag `?>` | ✅ working |
 | open tag (opt-in: `--open-tag`, `SCRAMBLE_OPEN_TAG`, not part of `all`) | `<?php` / short `<?` and `<?=`; vanilla open tags trapped or inert, and logged | ✅ working, off by default |
+| grammar (opt-in: `--grammar`, `SCRAMBLE_GRAMMAR`, not part of `all`) | statement **structure**: the order (and bracketing) of the components of `if`/`elseif`, `while`, `do`, `for`, `foreach`, `switch`, `match`, `try`/`catch`, functions, methods, closures, classes and `return`; 49,152 grammars (15.58 bits) | ✅ working, off by default |
 
 **Intentionally left literal** (recognised by the Zend scanner/compiler via
 hard-coded C or literal-string checks, so a grammar edit alone cannot move
@@ -103,6 +104,49 @@ Compatibility (measured, PHP 8.5 + WordPress 7.2):
   until it is adapted);
 * `short_open_tag` must match between transforming and serving (as before).
 
+### Grammar scrambling (`--grammar`, `SCRAMBLE_GRAMMAR`, opt-in)
+The lexical factors rename tokens; the grammar keeps PHP's statement
+structure. `--grammar` also rewrites `Zend/zend_language_parser.y`: for each
+of 15 constructs the dialect puts the components in a seed-chosen order that
+is never the vanilla one (`if {body} [cond]`, `(cond) while {body}`,
+`$x return;`, `function f: int [int $a] {...}`, `class C {...} implements I
+extends B`, ...). The bison actions are only renumbered, so the AST and the
+opcodes are vanilla PHP's. `ee-build-dialect` regenerates the parser with
+bison (installed in the image), fails on any conflict (`%expect 0`) or on any
+precedence-resolved conflict vanilla does not have, keeps the vanilla token
+header, and recompiles only the parser object. Every one of the 49,152
+grammars was checked this way (`tests/grammar-conflicts-test.sh`, sharded in
+CI).
+
+The transformer restructures the code with a token-level rewriter on top of
+the lexical pass. Comments, docblocks, heredocs, inline HTML and alternative
+syntax are kept. It emits `/*@line N*/` comments, which the dialect's scanner
+(one added rule) turns into line-number updates, so `__LINE__`, warnings,
+exception lines and reflection start/end lines are identical. The choice is
+recorded as `"@grammar.<construct>"` entries in the token map. With the flag
+off, a seed gives byte-identical dialects and transformer output
+(`tests/flag-off-identity-test.sh`). `SCRAMBLE_GRAMMAR_SEED` draws the grammar
+alone (same spelling, different grammar). The build and the entrypoint both
+check that code transformed lexically only (vanilla statement order) is
+rejected.
+
+Costs, limits and the layer-by-layer mapping to ISA encodings and ABI calling
+conventions are in [`docs/grammar-scrambling.md`](docs/grammar-scrambling.md).
+In short:
+
+* +0.3 s per container on 4 CPUs (+2.5 s on one) for bison plus the parser
+  object;
+* WordPress core transforms in 2.7 s instead of 1.2 s;
+* bison's error messages name the expected token, so visible parse errors
+  reveal the grammar quickly;
+* expression statements are not restructured;
+* source that does not parse in vanilla PHP is left in vanilla order.
+
+zend-diff adds `difftest/zend-known-divergences-8.5-grammar.txt` (tests that
+do not parse in vanilla PHP either), and `tests/grammar-test.sh` runs the
+toys and the regression corpus over several grammar seeds, with negative,
+control and cross-container checks.
+
 ## Validated on real software
 Beyond the toys, the exact same scrambler + transformer run a **full scrambled
 WordPress 6.7** (keywords + operators + symbols + close tag, mysqli/Apache
@@ -138,7 +182,7 @@ is the upstream build; with scrambling on, `php` is the scrambled one).
 # from the repository root
 docker build -f 8.5/trixie/apache/Dockerfile -t ee-php:8.5-apache .
 docker run --rm -v "$PWD/engine/difftest:/difftest:ro" ee-php:8.5-apache /difftest/cases.sh
-# RESULT: 34 passed, 0 failed (dialect regression corpus, PHP 8.5)
+# RESULT: 35 passed, 0 failed (dialect regression corpus, PHP 8.5)
 mkdir -p /tmp/z && docker run --rm -v "$PWD/engine/difftest:/difftest:ro" -v /tmp/z:/results ee-php:8.5-apache /difftest/zend-diff.sh
 # RESULT: PHP language-test differential clean
 ```

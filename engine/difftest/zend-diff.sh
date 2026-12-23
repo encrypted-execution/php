@@ -71,8 +71,32 @@ if grep -q '^  "<?php":' $DICT; then
 else
     KNOWN_OT=/dev/null
 fi
-cat "$KNOWN" "$KNOWN_OT" | grep -v '^#' | cut -f1,2 | sort > $R/known.txt
+# grammar scrambling (SCRAMBLE_GRAMMAR): plus its own by-design divergences
+KNOWN_GR="${KNOWN_GRAMMAR:-$D/zend-known-divergences-$PHP_MINOR-grammar.txt}"
+if grep -q '^  "@grammar\.' $DICT; then
+    [ -f "$KNOWN_GR" ] || { echo "no grammar known-divergence list $KNOWN_GR for PHP $PHP_MINOR"; exit 1; }
+    echo "== dialect has a scrambled grammar: adding $(grep -vc '^#' "$KNOWN_GR") divergences from $(basename "$KNOWN_GR") =="
+else
+    KNOWN_GR=/dev/null
+fi
+cat "$KNOWN" "$KNOWN_OT" "$KNOWN_GR" | grep -v '^#' | cut -f1,2 | sort -u > $R/known.txt
 comm -23 $R/actual.txt $R/known.txt > $R/unexpected.txt
+rm -f $R/known-auto.txt
+if [ "$KNOWN_GR" != /dev/null ] && [ -s $R/unexpected.txt ]; then
+    # grammar-expected-set, mechanically: the same syntax error at the same
+    # line whose only difference is bison's ", expecting ..." suffix (the
+    # follow sets depend on the grammar seed, so the list cannot be complete)
+    noexp() { sed -E 's/, expecting "[^"]*"( or "[^"]*")*//g' "$1" 2>/dev/null; }
+    while IFS=$'\t' read -r c kind; do
+        if [ "$kind" = run ]; then a=$R/v1; b=$R/s; else a=$R/opv; b=$R/ops; fi
+        if grep -q 'syntax error' "$a/$c.out" && cmp -s <(noexp "$a/$c.out") <(noexp "$b/$c.out") \
+           && cmp -s <(noexp "$a/$c.err") <(noexp "$b/$c.err"); then
+            printf '%s\t%s\n' "$c" "$kind" >> $R/known-auto.txt
+        else printf '%s\t%s\n' "$c" "$kind"; fi
+    done < $R/unexpected.txt > $R/unexpected.tmp
+    mv $R/unexpected.tmp $R/unexpected.txt
+    [ -s $R/known-auto.txt ] && echo "== grammar-expected-set (only the \", expecting ...\" suffix of a syntax error differs), not listed: $(wc -l < $R/known-auto.txt) ==" | tee -a $R/summary.txt
+fi
 comm -13 $R/actual.txt $R/known.txt > $R/stale.txt
 echo "== known by-design divergences: $(wc -l < $R/known.txt); unexpected mismatches: $(wc -l < $R/unexpected.txt); listed-but-now-identical: $(wc -l < $R/stale.txt) ==" | tee -a $R/summary.txt
 if [ -s $R/stale.txt ]; then echo "(info) listed divergences that no longer occur (flaky-excluded or fixed):"; cat $R/stale.txt; fi

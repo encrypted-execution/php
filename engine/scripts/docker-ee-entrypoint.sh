@@ -46,6 +46,12 @@
 #     inline HTML, logged). Read by ee-build-dialect; baked dialects take it
 #     from --build-arg SCRAMBLE_OPEN_TAG.
 #
+#   SCRAMBLE_GRAMMAR=true (opt-in, default false): the dialect also has its own
+#     statement structure (grammar scrambling: e.g. `if` written body-first,
+#     see engine/docs/grammar-scrambling.md); code in the dialect's lexemes but
+#     vanilla statement order does not parse. Read by ee-build-dialect; baked
+#     dialects take it from --build-arg SCRAMBLE_GRAMMAR.
+#
 # Then hands off to upstream's docker-php-entrypoint (CMD apache2-foreground).
 set -Eeuo pipefail
 
@@ -216,6 +222,12 @@ if ! is_off "${SCRAMBLE_ON_START:-true}"; then
         die "SCRAMBLE_OPEN_TAG=${SCRAMBLE_OPEN_TAG} but this dialect has no secret open tag (baked without --build-arg SCRAMBLE_OPEN_TAG, or a container first started without it)"
     fi
 
+    if grep -q '^  "@grammar\.' "$TOKEN_MAP"; then
+        log "grammar: scrambled ($(grep -c '^  "@grammar\.' "$TOKEN_MAP") constructs in this dialect's own order)"
+    elif ! is_off "${SCRAMBLE_GRAMMAR:-false}"; then
+        die "SCRAMBLE_GRAMMAR=${SCRAMBLE_GRAMMAR} but this dialect has no scrambled grammar (baked without --build-arg SCRAMBLE_GRAMMAR, or a container first started without it)"
+    fi
+
     # 1. scrambled interpreter, then prove it is live and rejects vanilla PHP
     activate "$BINDIR/php.scrambled" "$BINDIR/php"
     activate "$MODDIR/libphp.so.scrambled" "$MODDIR/libphp.so"
@@ -237,6 +249,17 @@ if ! is_off "${SCRAMBLE_ON_START:-true}"; then
     fi
     if [ "$("$BINDIR/php" -n "$pdir/dialect.php" 2>&1 || true)" != ee-dialect-ok ]; then
         die "live interpreter does not run code transformed with $TOKEN_MAP"
+    fi
+    if grep -q '^  "@grammar\.' "$TOKEN_MAP"; then
+        # the grammar layer is live: the probe in the dialect's lexemes but
+        # vanilla statement order is rejected
+        "$VANILLA_PHP" -r '$m = json_decode(file_get_contents($argv[1]), true);
+            foreach ($m as $k => $v) { if (str_starts_with($k, "@grammar.")) unset($m[$k]); }
+            file_put_contents($argv[2], json_encode($m));' "$TOKEN_MAP" "$pdir/lexical.json"
+        "$VANILLA_PHP" "$TRANSFORMER" "$pdir/vanilla.php" "$pdir/lexical.php" "$pdir/lexical.json" >/dev/null
+        if grep -q ee-dialect-ok <<<"$("$BINDIR/php" -n "$pdir/lexical.php" 2>&1 || true)"; then
+            die "live interpreter accepts the vanilla statement order (grammar scrambling not live)"
+        fi
     fi
     rm -rf "$pdir"
     # The Apache module cannot be run here, so check its fingerprint: the
@@ -263,6 +286,7 @@ if ! is_off "${SCRAMBLE_ON_START:-true}"; then
             $n = 0;
             foreach ($map as $from => $to) {
                 if ($from === "?>" || str_starts_with($from, "<?")) continue;   // the tags are not in that table
+                if (str_starts_with($from, "@grammar.")) continue;                // grammar choices are not lexemes
                 $n++;
                 if (strpos($bin, $to . "\0") === false) { fwrite(STDERR, "missing lexeme for $from\n"); exit(1); }
             }
@@ -320,7 +344,7 @@ trap - ERR
 
 # The seed determines the dialect: keep it out of the environment that Apache,
 # PHP (getenv, phpinfo, $_SERVER) and their children inherit.
-unset SCRAMBLE_SEED
+unset SCRAMBLE_SEED SCRAMBLE_GRAMMAR_SEED
 
 # Transition alias for the retired ghcr.io/encrypted-execution/scrambled-php
 # image, whose default command was `serve` (PHP's built-in server).
