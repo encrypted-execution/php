@@ -1,0 +1,31 @@
+15:1:null
+15:2:x
+11-17 /** Doc comment of f. */
+if 24
+while 34 0
+while 34 1
+do 38
+for 46 0
+for 46 1
+foreach 50 0=10
+foreach 50 1=20
+switch 56
+match 60
+caught thrown at 64 / 68
+finally 70
+warning 'Undefined array key "key"' on line 78
+
+closure 84 81-85
+arrow 89
+method 99 96-100 /** Doc comment of m. */
+class 93-102 /** Doc comment of C. */
+heredoc line heredoc
+  at 114
+alt 118
+html 125 in foreach
+html in if 129
+trace 132 trace
+end 135
+
+--- stderr ---
+--- exit 0

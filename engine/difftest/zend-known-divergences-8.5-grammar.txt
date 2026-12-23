@@ -1,0 +1,59 @@
+# Additional by-design divergences of PHP 8.5 language tests when the dialect
+# has a scrambled grammar (SCRAMBLE_GRAMMAR). zend-diff.sh adds this list to
+# zend-known-divergences-8.5.txt when the token map has "@grammar." entries.
+# Format: <case> <run|opcodes> <category>.
+#
+# Every entry is a test whose source is NOT valid vanilla PHP (a parse error,
+# or a compile error raised from inside the parser). Programs that parse show
+# no divergence: runtime output, warnings and their line numbers, and opcode
+# dumps (including op_array start/end lines) are identical.
+#
+# Classified mechanically by zend-diff.sh when not listed here (which tests
+# are affected depends on the grammar seed, so no list can be complete): a
+# test whose vanilla output is a parse error and where every differing line,
+# on both sides, is a parse error message. That is the two categories below
+# that involve syntax errors:
+# grammar-expected-set: the same "syntax error, unexpected X" at the same
+#   line where only bison's ", expecting ..." suffix differs. The dialect's
+#   grammar has other follow sets: e.g. after an expression statement it also
+#   accepts `return` (`$x return;`). 40 to 50 tests per seed, not listed.
+#
+# grammar-unparsed: the source is a syntax error under vanilla PHP, so the
+#   transformer cannot recover its statement structure and leaves it in
+#   vanilla order (see engine/docs/grammar-scrambling.md). The dialect then
+#   rejects the FIRST restructurable construct (earlier line, different
+#   token) instead of the vanilla error location. bug64660 (parser stack
+#   "memory exhausted" on deep nesting) is the same case. Listed below: the
+#   ones seen with grammar seeds 1-7 and in CI (gh18301_..._for_condition with
+#   for=HKB); another seed's grammar can add one, which the mechanical check
+#   accepts.
+# grammar-nested-halt: __halt_compiler() inside a block is a compile error
+#   raised by the parser; the bare lexer stops at __halt_compiler, so the rest
+#   of the file (the block's `}`) is raw data and the block cannot be
+#   restructured. The dialect reports a syntax error instead.
+Zend/tests/bug64660.php	opcodes	grammar-unparsed
+Zend/tests/bug64660.php	run	grammar-unparsed
+Zend/tests/constants/halt_compiler/halt03.php	opcodes	grammar-nested-halt
+Zend/tests/constants/halt_compiler/halt03.php	run	grammar-nested-halt
+Zend/tests/constants/oss_fuzz_416302790.php	opcodes	grammar-unparsed
+Zend/tests/constants/oss_fuzz_416302790.php	run	grammar-unparsed
+Zend/tests/function_arguments/function_arguments_001.php	opcodes	grammar-unparsed
+Zend/tests/function_arguments/function_arguments_001.php	run	grammar-unparsed
+Zend/tests/function_arguments/function_arguments_002.php	opcodes	grammar-unparsed
+Zend/tests/function_arguments/function_arguments_002.php	run	grammar-unparsed
+Zend/tests/grammar/regression_004.php	opcodes	grammar-unparsed
+Zend/tests/grammar/regression_004.php	run	grammar-unparsed
+Zend/tests/new_without_parentheses/new_without_ctor_arguments_parentheses_array_access.php	opcodes	grammar-unparsed
+Zend/tests/new_without_parentheses/new_without_ctor_arguments_parentheses_array_access.php	run	grammar-unparsed
+Zend/tests/new_without_parentheses/new_without_ctor_arguments_parentheses_method.php	opcodes	grammar-unparsed
+Zend/tests/new_without_parentheses/new_without_ctor_arguments_parentheses_method.php	run	grammar-unparsed
+Zend/tests/new_without_parentheses/new_without_ctor_arguments_parentheses_static_method.php	opcodes	grammar-unparsed
+Zend/tests/new_without_parentheses/new_without_ctor_arguments_parentheses_static_method.php	run	grammar-unparsed
+Zend/tests/short_echo_as_identifier.php	opcodes	grammar-unparsed
+Zend/tests/short_echo_as_identifier.php	run	grammar-unparsed
+Zend/tests/traits/bugs/interfaces.php	opcodes	grammar-unparsed
+Zend/tests/traits/bugs/interfaces.php	run	grammar-unparsed
+Zend/tests/type_declarations/intersection_types/invalid_types/invalid_nullable_type.php	opcodes	grammar-unparsed
+Zend/tests/type_declarations/intersection_types/invalid_types/invalid_nullable_type.php	run	grammar-unparsed
+Zend/tests/type_coercion/type_casts/gh18301_cast_to_void_statement_for_condition.php	opcodes	grammar-unparsed
+Zend/tests/type_coercion/type_casts/gh18301_cast_to_void_statement_for_condition.php	run	grammar-unparsed

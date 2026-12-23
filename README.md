@@ -83,7 +83,7 @@ as a reference implementation of all of them:
 * **Lexical:** keywords, operators, symbols and the close tag renamed in the
   scanner (on by default).
 * **Grammar/syntax:** changing the grammar itself, such as statement order
-  (in progress, opt-in).
+  (opt-in, [`SCRAMBLE_GRAMMAR`](#grammar-scrambling-opt-in-scramble_grammar)).
 * **Entry points:** secret open tags, with vanilla `<?php` trapped and logged
   as a honey trap (opt-in, [`SCRAMBLE_OPEN_TAG`](#secret-open-tags-opt-in-scramble_open_tag)).
 * **Per-instance dialects:** every container generates its own dialect.
@@ -292,6 +292,35 @@ Notes:
   longer listed). See the compatibility notes in
   [`engine/README.md`](engine/README.md).
 
+## Grammar scrambling (opt-in): `SCRAMBLE_GRAMMAR`
+
+Off by default. With `SCRAMBLE_GRAMMAR=true`, each dialect also gets its own
+**statement structure**, not only its own spelling. The container's parser is
+regenerated (bison) so that the components of `if`, loops, `switch`/`match`,
+`try`/`catch`, functions, methods, closures, classes and `return` come in a
+secret order:
+
+```php
+if ($x > 1) { f(); }      // vanilla
+if { f(); } [$x > 1]      // one dialect (shown in vanilla spelling)
+return $a + 1;            // vanilla
+$a + 1 return;            // the same dialect
+```
+
+Your code is restructured at start-up together with the spelling, keeping
+comments and line numbers (`__LINE__`, warnings and stack traces are
+unchanged). Code in vanilla statement order is a syntax error even if it uses
+the dialect's spelling. Two containers that share a `SCRAMBLE_SEED` but have
+different `SCRAMBLE_GRAMMAR_SEED`s reject each other's code. It costs about
+0.3 s more at a container's first start with 4 CPUs (2.5 s on one CPU),
+plus about 1.5 s for WordPress' transform. Limits:
+
+* the space is small: 49,152 grammars, 15.58 bits;
+* visible parse errors name the expected token, so keep `display_errors` off;
+* expression statements keep PHP's structure.
+
+Details: [`engine/docs/grammar-scrambling.md`](engine/docs/grammar-scrambling.md).
+
 ## Blocked injections are logged
 
 Upstream's image ships no `php.ini`, so `log_errors` is off and a Parse error
@@ -342,6 +371,9 @@ with a new seed whenever you want to rotate the dialect.
 | `--build-arg SCRAMBLE_FACTORS` | `all` | Factors of the baked dialect |
 | `SCRAMBLE_OPEN_TAG` | `false` | Opt-in secret open tags (above): `true` traps a vanilla `<?php`/`<?=`, `inert` serves it as HTML; both log it |
 | `--build-arg SCRAMBLE_OPEN_TAG` | `false` | The same for the baked dialect, and the default of `SCRAMBLE_OPEN_TAG` in the image |
+| `SCRAMBLE_GRAMMAR` | `false` | Opt-in grammar scrambling (below): the dialect also has its own statement structure |
+| `SCRAMBLE_GRAMMAR_SEED` | derived from `SCRAMBLE_SEED` | Seed for the grammar alone (same spelling, different grammar; keep it secret) |
+| `--build-arg SCRAMBLE_GRAMMAR` | `false` | The same for the baked dialect, and the default of `SCRAMBLE_GRAMMAR` in the image |
 
 ## Dialect secrecy inside the container
 

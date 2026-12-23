@@ -11,6 +11,9 @@ name: Dialect validation
 #     control/attack, default ON, mounted source isolation  (tests/dropin-test.sh)
 #   * the same, again, on images built with SCRAMBLE_OPEN_TAG=true (opt-in
 #     secret open tags); zend-diff adds zend-known-divergences-*-open-tag.txt
+#   * the same, again, on images built with SCRAMBLE_GRAMMAR=true (opt-in
+#     grammar scrambling), plus tests/grammar-test.sh; zend-diff adds
+#     zend-known-divergences-*-grammar.txt
 #
 # No path filter on PRs: "Toy validation (all factors, ...)" is a REQUIRED
 # check on main. Every <version>/<suite>/apache variant is built and tested
@@ -128,6 +131,52 @@ jobs:
             mkdir -p "$RUNNER_TEMP/zend-ot-$t"
             docker run --rm -v "$PWD/engine/difftest:/difftest:ro" -v "$RUNNER_TEMP/zend-ot-$t:/results" \
               "ee-php:$t-ci-ot" /difftest/zend-diff.sh 2>&1 | sed '/^  [0-9]*\/[0-9]*$/d'
+          done
+
+      # SCRAMBLE_GRAMMAR (opt-in grammar scrambling): the same variants built
+      # with --build-arg SCRAMBLE_GRAMMAR=true (bison regenerates the parser
+      # for the baked dialect); the dialect suites on them, grammar-test.sh
+      # (several grammar seeds, negative / control / cross-container),
+      # zend-diff with the grammar known-divergence list added, and a random
+      # sample of the conflict check (the exhaustive check is
+      # grammar-conflicts.yml).
+      - name: "Grammar: build images with SCRAMBLE_GRAMMAR=true"
+        shell: bash
+        run: |
+          set -euo pipefail
+          for d in [0-9]*/*/apache; do
+            echo "::group::build $d"
+            docker build -f "$d/Dockerfile" \
+              --build-arg SCRAMBLE_FACTORS=all --build-arg SCRAMBLE_GRAMMAR=true \
+              --build-arg SCRAMBLE_SEED="ci-gr-${{ github.run_id }}-${{ matrix.runner }}-$d" \
+              -t "ee-php:${d//\//-}-ci-gr" .
+            echo "::endgroup::"
+            docker run --rm --entrypoint sh "ee-php:${d//\//-}-ci-gr" -c \
+              'echo "scrambled grammar constructs in the baked dialect: $(grep -c "\"@grammar\." /var/lib/encrypted-execution/token-map.json)"'
+          done
+
+      - name: "Grammar: toy programs, regression corpus, drop-in HTTP, grammar seeds / negative / control / cross-container, conflict sample"
+        shell: bash
+        run: |
+          set -euo pipefail
+          for d in [0-9]*/*/apache; do
+            echo "== $d"; t="ee-php:${d//\//-}-ci-gr"
+            IMG="$t" engine/tests/validate.sh
+            docker run --rm -v "$PWD/engine/difftest:/difftest:ro" "$t" /difftest/cases.sh
+            IMG="$t" engine/tests/dropin-test.sh
+            IMG="$t" GSEEDS="1 2 ci-${{ github.run_id }}" engine/tests/grammar-test.sh
+            IMG="$t" SAMPLE=400 engine/tests/grammar-conflicts-test.sh
+          done
+
+      - name: "Grammar: PHP language tests differential (SCRAMBLE_GRAMMAR=true)"
+        shell: bash
+        run: |
+          set -euo pipefail
+          for d in [0-9]*/*/apache; do
+            echo "== $d"; t="${d//\//-}"
+            mkdir -p "$RUNNER_TEMP/zend-gr-$t"
+            docker run --rm -v "$PWD/engine/difftest:/difftest:ro" -v "$RUNNER_TEMP/zend-gr-$t:/results" \
+              "ee-php:$t-ci-gr" /difftest/zend-diff.sh 2>&1 | sed '/^  [0-9]*\/[0-9]*$/d'
           done
 
       - name: Upload zend-diff results on failure

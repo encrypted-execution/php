@@ -29,6 +29,8 @@ use std::path::PathBuf;
 use std::process::exit;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+mod grammar;
+
 // Every patch site that is not found is a WARNING. With --strict (used by the
 // image builds) any warning fails the run, so a PHP version whose scanner or
 // engine source moved can never silently produce a partially scrambled
@@ -324,6 +326,17 @@ struct Args {
     out: PathBuf,
     strict: bool,
     open_tag: OpenTag,
+    /// Opt-in grammar scrambling (`--grammar`, default off).
+    grammar: bool,
+    /// Explicit grammar choice `if=KBC,while=...` (tests), or the n-th point
+    /// of the choice space; default: drawn from the seed.
+    grammar_choice: Option<String>,
+    grammar_index: Option<u128>,
+    /// Separate seed for the grammar draws (default: continue the lexical
+    /// RNG stream), so tests can vary the grammar under the same lexemes.
+    grammar_seed: Option<String>,
+    /// Patch only Zend/zend_language_parser.y (conflict enumeration).
+    grammar_only: bool,
 }
 
 /// Opt-in open-tag scrambling (`--open-tag`, default off). See
@@ -346,6 +359,11 @@ fn parse_args() -> Args {
     let mut out = PathBuf::from("/var/lib/encrypted-execution/token-map.json");
     let mut strict = false;
     let mut open_tag = OpenTag::Off;
+    let mut grammar = false;
+    let mut grammar_choice = None;
+    let mut grammar_index = None;
+    let mut grammar_seed = None;
+    let mut grammar_only = false;
     let argv: Vec<String> = std::env::args().collect();
     let mut i = 1;
     while i < argv.len() {
@@ -371,6 +389,24 @@ fn parse_args() -> Args {
                     }
                 };
             }
+            "--grammar" => { grammar = true; }
+            "--grammar-choice" => { i += 1; grammar = true; grammar_choice = Some(argv[i].clone()); }
+            "--grammar-index" => {
+                i += 1; grammar = true;
+                grammar_index = Some(argv[i].parse().unwrap_or_else(|_| {
+                    eprintln!("php-scrambler: --grammar-index wants a number"); exit(2) }));
+            }
+            "--grammar-seed" => { i += 1; grammar = true; grammar_seed = Some(argv[i].clone()); }
+            "--grammar-only" => { grammar = true; grammar_only = true; }
+            "--grammar-space" => {
+                // the whole choice space, one construct per line
+                println!("{} dialect grammars ({:.2} bits)", grammar::space_size(),
+                    (grammar::space_size() as f64).log2());
+                for c in grammar::CONSTRUCTS {
+                    println!("{} vanilla={} variants={}", c.name, c.vanilla, c.variants.join(","));
+                }
+                exit(0);
+            }
             other => {
                 eprintln!("php-scrambler: unknown argument '{}'", other);
                 exit(2);
@@ -383,7 +419,52 @@ fn parse_args() -> Args {
     if seed.is_none() {
         seed = std::env::var("SCRAMBLE_SEED").ok().filter(|s| !s.is_empty());
     }
-    Args { php_src, factors, seed, out, strict, open_tag }
+    if grammar && grammar_seed.is_none() {
+        grammar_seed = std::env::var("SCRAMBLE_GRAMMAR_SEED").ok().filter(|s| !s.is_empty());
+    }
+    Args { php_src, factors, seed, out, strict, open_tag, grammar, grammar_choice, grammar_index,
+           grammar_seed, grammar_only }
+}
+
+/// The dialect's grammar: an explicit choice or index (tests), else one draw
+/// per construct (from --grammar-seed if given, else the main RNG stream).
+fn pick_grammar(args: &Args, rng: &mut Rng) -> BTreeMap<String, String> {
+    if let Some(c) = &args.grammar_choice {
+        return grammar::parse_choice(c).unwrap_or_else(|e| { eprintln!("php-scrambler: {}", e); exit(2) });
+    }
+    if let Some(i) = args.grammar_index {
+        if i >= grammar::space_size() {
+            eprintln!("php-scrambler: --grammar-index {} >= {}", i, grammar::space_size());
+            exit(2);
+        }
+        return grammar::choice_at(i);
+    }
+    let mut own = args.grammar_seed.as_ref().map(|s| Rng::from_seed(&format!("grammar:{}", s)));
+    let r = own.as_mut().unwrap_or(rng);
+    let mut m = BTreeMap::new();
+    for c in grammar::CONSTRUCTS {
+        m.insert(c.name.to_string(), c.variants[r.below(c.variants.len())].to_string());
+    }
+    m
+}
+
+/// Rewrite Zend/zend_language_parser.y for the grammar choice (fatal on any
+/// rule that is not found exactly once: never a partially scrambled grammar).
+fn patch_parser_file(args: &Args, choice: &BTreeMap<String, String>) {
+    let path = args.php_src.join("Zend/zend_language_parser.y");
+    let y = fs::read_to_string(&path).unwrap_or_else(|e| {
+        eprintln!("php-scrambler: cannot read {}: {}", path.display(), e); exit(1) });
+    let out = grammar::patch_grammar(&y, choice).unwrap_or_else(|e| {
+        eprintln!("php-scrambler: {}", e); exit(3) });
+    fs::write(&path, out).unwrap_or_else(|e| {
+        eprintln!("php-scrambler: cannot write {}: {}", path.display(), e); exit(1) });
+    // the choice is part of the dialect secret: never in a dialect build's
+    // log (the entrypoint forwards the build output to the container log),
+    // only for --grammar-only experiments
+    if args.grammar_only {
+        let desc: Vec<String> = choice.iter().map(|(k, v)| format!("{}={}", k, v)).collect();
+        eprintln!("  [grammar] {}", desc.join(" "));
+    }
 }
 
 fn want(factors: &[String], name: &str) -> bool {
@@ -396,6 +477,13 @@ fn main() {
         Some(s) => Rng::from_seed(s),
         None => Rng::from_entropy(),
     };
+
+    if args.grammar_only {
+        // conflict enumeration: patch only the grammar, for the given choice
+        let choice = pick_grammar(&args, &mut rng);
+        patch_parser_file(&args, &choice);
+        exit(0);
+    }
 
     let scanner_path = args.php_src.join("Zend/zend_language_scanner.l");
     let content = match fs::read_to_string(&scanner_path) {
@@ -634,6 +722,31 @@ fn main() {
     patch_lookahead_rules(&mut lines, &map);
     patch_internal_default_values(&args.php_src, &map);
 
+    // Grammar scrambling (opt-in, --grammar; off by default). Drawn after
+    // every lexeme, and only when enabled, so with the option off a seed gives
+    // exactly the dialect it gave before. The choices go into the token map as
+    // "@grammar.<construct>" entries (not lexemes: never translated by the
+    // zend_API.c default-value translator, which ran above).
+    let mut grammar_entries: Vec<(String, String)> = Vec::new();
+    if args.grammar {
+        let choice = pick_grammar(&args, &mut rng);
+        patch_parser_file(&args, &choice);
+        // the line directive the transformer emits before a moved component
+        let anchor = "<ST_IN_SCRIPTING,ST_LOOKING_FOR_PROPERTY>\"/*\"|\"/**\"{WHITESPACE} {";
+        match lines.iter().position(|l| l.trim_end() == anchor) {
+            Some(i) => { lines.splice(i..i, grammar::scanner_line_directive_rule()); }
+            None => {
+                // without the directive the transformer cannot keep line numbers
+                eprintln!("php-scrambler: [grammar] comment rule not found: cannot add the line directive");
+                exit(3);
+            }
+        }
+        for (k, v) in &choice {
+            grammar_entries.push((format!("@grammar.{}", k), v.clone()));
+        }
+        counts.insert("grammar", (choice.len(), 0));
+    }
+
     // Write patched scanner.
     let new_content = lines.join("\n");
     if let Err(e) = fs::write(&scanner_path, new_content) {
@@ -646,8 +759,10 @@ fn main() {
         let _ = fs::create_dir_all(parent);
     }
     let mut json = String::from("{\n");
-    let n = map.len();
-    for (i, (k, v)) in map.iter().enumerate() {
+    let mut all: Vec<(&String, &String)> = map.iter().collect();
+    all.extend(grammar_entries.iter().map(|(k, v)| (k, v)));
+    let n = all.len();
+    for (i, (k, v)) in all.into_iter().enumerate() {
         json.push_str("  ");
         json.push_str(&json_string(k));
         json.push_str(": ");

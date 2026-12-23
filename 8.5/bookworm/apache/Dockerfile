@@ -77,6 +77,9 @@ ARG SCRAMBLE_SEED=
 # Opt-in (default off): secret open tags too (true = vanilla `<?php` is
 # trapped, inert = served as inline HTML). Also the per-container default.
 ARG SCRAMBLE_OPEN_TAG=
+# Opt-in (default off): grammar scrambling too (the dialect's own statement
+# structure, e.g. `if` body-first). Also the per-container default.
+ARG SCRAMBLE_GRAMMAR=
 
 COPY --from=scrambler /php-scrambler /usr/local/bin/php-scrambler
 COPY engine/transformer/transform.php /usr/local/bin/ee-transform.php
@@ -85,6 +88,17 @@ COPY engine/scripts/docker-ee-entrypoint.sh /usr/local/bin/docker-ee-entrypoint
 # log_errors=On: a blocked injection (a Parse error) reaches `docker logs`
 COPY engine/conf/encrypted-execution-logging.ini /usr/local/etc/php/conf.d/encrypted-execution-logging.ini
 
+# Pristine grammar + generated parser (grammar scrambling rewrites the
+# grammar and regenerates the parser per dialect), and the conflicts that
+# vanilla PHP's grammar resolves by precedence (a dialect grammar may not add
+# any). Separate from the build stage above, so its cache survives.
+RUN set -eux; \
+    cd "$EE_PHP_SRC"; P=Zend/zend_language_parser; \
+    for f in "$P.y" "$P.c" "$P.h"; do cp -p "$f" "$f.orig"; done; \
+    bison --report=state,solved -o /tmp/ee-parser.c "$P.y"; \
+    grep 'resolved as' /tmp/ee-parser.output | sed 's/^ *//' | sort -u > "$P.resolved.orig"; \
+    rm -f /tmp/ee-parser.*
+
 # Snapshot the upstream (vanilla) interpreter. It stays live at rest, so
 # derived-image builds behave exactly like upstream; the entrypoint swaps in
 # the scrambled build at container start. The vanilla CLI also runs the source
@@ -92,7 +106,8 @@ COPY engine/conf/encrypted-execution-logging.ini /usr/local/etc/php/conf.d/encry
 RUN set -eux; \
     cp -p /usr/local/bin/php /usr/local/bin/php.vanilla; \
     cp -p /usr/lib/apache2/modules/libphp.so /usr/lib/apache2/modules/libphp.so.vanilla; \
-    SCRAMBLE_FACTORS="$SCRAMBLE_FACTORS" SCRAMBLE_SEED="$SCRAMBLE_SEED" SCRAMBLE_OPEN_TAG="$SCRAMBLE_OPEN_TAG" ee-build-dialect; \
+    SCRAMBLE_FACTORS="$SCRAMBLE_FACTORS" SCRAMBLE_SEED="$SCRAMBLE_SEED" SCRAMBLE_OPEN_TAG="$SCRAMBLE_OPEN_TAG" \
+        SCRAMBLE_GRAMMAR="$SCRAMBLE_GRAMMAR" ee-build-dialect; \
     php.scrambled --version | head -1
 
 LABEL org.opencontainers.image.source="https://github.com/encrypted-execution/php" \
@@ -105,7 +120,8 @@ LABEL org.opencontainers.image.source="https://github.com/encrypted-execution/ph
 # SCRAMBLE_ON_START=false only to debug.
 ENV SCRAMBLE_ON_START=true \
     SCRAMBLE_DIALECT=per-container \
-    SCRAMBLE_OPEN_TAG=${SCRAMBLE_OPEN_TAG}
+    SCRAMBLE_OPEN_TAG=${SCRAMBLE_OPEN_TAG} \
+    SCRAMBLE_GRAMMAR=${SCRAMBLE_GRAMMAR}
 WORKDIR /var/www/html
 EXPOSE 80
 ENTRYPOINT ["docker-ee-entrypoint"]
