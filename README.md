@@ -317,7 +317,9 @@ different `SCRAMBLE_GRAMMAR_SEED`s reject each other's code. It costs about
 plus about 1.5 s for WordPress' transform. Limits:
 
 * the space is small: 49,152 grammars, 15.58 bits;
-* visible parse errors name the expected token, so keep `display_errors` off;
+* parse errors no longer list the expected tokens or name dialect tokens by
+  their vanilla names. Their line numbers still let an attacker who sees them
+  probe the grammar (about 17 probes), so keep `display_errors` off;
 * expression statements keep PHP's structure.
 
 Details: [`engine/docs/grammar-scrambling.md`](engine/docs/grammar-scrambling.md).

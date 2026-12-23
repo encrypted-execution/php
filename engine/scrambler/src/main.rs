@@ -422,6 +422,13 @@ fn parse_args() -> Args {
     if grammar && grammar_seed.is_none() {
         grammar_seed = std::env::var("SCRAMBLE_GRAMMAR_SEED").ok().filter(|s| !s.is_empty());
     }
+    // tests (engine/tests/grammar-errors-test.sh): one specific grammar
+    if grammar && grammar_index.is_none() && grammar_choice.is_none() {
+        if let Some(v) = std::env::var("SCRAMBLE_GRAMMAR_INDEX").ok().filter(|s| !s.is_empty()) {
+            grammar_index = Some(v.parse().unwrap_or_else(|_| {
+                eprintln!("php-scrambler: SCRAMBLE_GRAMMAR_INDEX wants a number"); exit(2) }));
+        }
+    }
     Args { php_src, factors, seed, out, strict, open_tag, grammar, grammar_choice, grammar_index,
            grammar_seed, grammar_only }
 }
@@ -454,8 +461,17 @@ fn patch_parser_file(args: &Args, choice: &BTreeMap<String, String>) {
     let path = args.php_src.join("Zend/zend_language_parser.y");
     let y = fs::read_to_string(&path).unwrap_or_else(|e| {
         eprintln!("php-scrambler: cannot read {}: {}", path.display(), e); exit(1) });
-    let out = grammar::patch_grammar(&y, choice).unwrap_or_else(|e| {
+    let mut out = grammar::patch_grammar(&y, choice).unwrap_or_else(|e| {
         eprintln!("php-scrambler: {}", e); exit(3) });
+    // syntax errors must not spell out the grammar (bison's expected-token
+    // list) or translate the dialect (vanilla token names). The control
+    // build of engine/tests/grammar-errors-test.sh keeps vanilla messages.
+    if std::env::var("EE_GRAMMAR_KEEP_EXPECTED").map(|v| v == "1").unwrap_or(false) {
+        eprintln!("  [grammar] EE_GRAMMAR_KEEP_EXPECTED=1: vanilla syntax-error messages (test control only)");
+    } else {
+        out = grammar::hide_error_details(&out).unwrap_or_else(|e| {
+            eprintln!("php-scrambler: {}", e); exit(3) });
+    }
     fs::write(&path, out).unwrap_or_else(|e| {
         eprintln!("php-scrambler: cannot write {}: {}", path.display(), e); exit(1) });
     // the choice is part of the dialect secret: never in a dialect build's

@@ -466,6 +466,106 @@ pub fn patch_grammar(y: &str, choice: &BTreeMap<String, String>) -> Result<Strin
     Ok(y)
 }
 
+/// The grammar-scrambled parser's syntax errors: "syntax error, unexpected X"
+/// only. Vanilla PHP uses bison's verbose messages, which list up to four
+/// expected tokens (", expecting ...") and name the unexpected token by its
+/// vanilla grammar name (`token "if"`). In a scrambled dialect the first
+/// spells out the grammar (what may follow here) and the second translates
+/// the dialect (`~=~` is reported as `token "("`). `%define parse.error
+/// custom` reports the unexpected token alone; a keyword, operator or
+/// punctuation token is named by its text as written (the dialect's
+/// spelling); names, literals, variables and end of file keep PHP's wording
+/// (zend_yytnamerr, which already shows their text).
+pub fn hide_error_details(y: &str) -> Result<String, String> {
+    let mode = "%define parse.error verbose";
+    if y.matches(mode).count() != 1 {
+        return Err(format!("[grammar] `{}` not found exactly once", mode));
+    }
+    let decl = "static YYSIZE_T zend_yytnamerr(char*, const char*);";
+    if y.matches(decl).count() != 1 {
+        return Err(format!("[grammar] `{}` not found exactly once", decl));
+    }
+    let mut y = y.replacen(mode, "%define parse.error custom /* encrypted-execution: see yyreport_syntax_error */", 1);
+    y = y.replacen(decl, &format!("{}\n{}", decl, YYSTPCPY), 1);
+    y.push_str(REPORT_SYNTAX_ERROR);
+    Ok(y)
+}
+
+/// bison defines yystpcpy (used by zend_yytnamerr) only for parse.error verbose
+const YYSTPCPY: &str = r#"/* encrypted-execution: bison defines yystpcpy only for parse.error verbose */
+static char *ee_yystpcpy(char *yydest, const char *yysrc)
+{
+	char *yyd = yydest;
+	const char *yys = yysrc;
+	while ((*yyd++ = *yys++) != '\0') {
+		continue;
+	}
+	return yyd - 1;
+}
+#define yystpcpy ee_yystpcpy"#;
+
+const REPORT_SYNTAX_ERROR: &str = r#"
+
+/* encrypted-execution: grammar-scrambled dialect. A syntax error is
+   "syntax error, unexpected X": no expected-token list (it would spell out
+   this dialect's grammar), and a keyword, operator or punctuation token is
+   named by its text as written, not by its vanilla name (which would
+   translate the dialect's spelling). */
+static int yyreport_syntax_error(const yypcontext_t *yyctx)
+{
+	static const char prefix[] = "syntax error, unexpected ";
+	char msg[sizeof(prefix) + 200];
+	char *what = msg + sizeof(prefix) - 1;
+	size_t room = sizeof(msg) - (sizeof(prefix) - 1);
+	yysymbol_kind_t yytok = yypcontext_token(yyctx);
+	const char *sname;
+	size_t n;
+
+	if (yytok == YYSYMBOL_YYEMPTY) {
+		zenderror("syntax error");
+		return 0;
+	}
+	memcpy(msg, prefix, sizeof(prefix) - 1);
+	sname = yysymbol_name(yytok);
+	n = strlen(sname);
+	if (strcmp(sname, "'\"'") == 0) {
+		snprintf(what, room, "double-quote mark");
+	} else if (sname[0] == '\'' || strcmp(sname, "amp") == 0) {
+		/* keyword, operator, punctuation: the text as written */
+		const char *text = (const char *) LANG_SCNG(yy_text);
+		size_t len = LANG_SCNG(yy_leng);
+		const char *eol = memchr(text, '\n', len);
+		if (eol != NULL) {
+			len = eol - text;
+		}
+		if (len > 30) {
+			snprintf(what, room, "token \"%.*s...\"", 30, text);
+		} else {
+			snprintf(what, room, "token \"%.*s\"", (int) len, text);
+		}
+	} else if (2 * n + 3 <= 120) {
+		/* zend_yytnamerr() takes the yytname[] form: the alias in double
+		   quotes, with \ and " escaped (it writes at most 120 bytes) */
+		char name[120];
+		size_t i, j = 0;
+		name[j++] = '"';
+		for (i = 0; i < n; i++) {
+			if (sname[i] == '"' || sname[i] == '\\') {
+				name[j++] = '\\';
+			}
+			name[j++] = sname[i];
+		}
+		name[j++] = '"';
+		name[j] = '\0';
+		zend_yytnamerr(what, name);
+	} else {
+		snprintf(what, room, "token");
+	}
+	zenderror(msg);
+	return 0;
+}
+"#;
+
 /// Number of dialect choices (the product of every construct's variants).
 pub fn space_size() -> u128 {
     CONSTRUCTS.iter().map(|c| c.variants.len() as u128).product()

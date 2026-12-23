@@ -143,8 +143,10 @@ In short:
 * +0.3 s per container on 4 CPUs (+2.5 s on one) for bison plus the parser
   object;
 * WordPress core transforms in 2.7 s instead of 1.2 s;
-* bison's error messages name the expected token, so visible parse errors
-  reveal the grammar quickly;
+* syntax errors drop bison's `expecting ...` list and name tokens by their
+  dialect spelling, but visible error lines still reveal the grammar to an
+  adaptive attacker (`tests/grammar-errors-test.sh`), so keep
+  `display_errors` off;
 * expression statements are not restructured;
 * source that does not parse in vanilla PHP is left in vanilla order.
 
