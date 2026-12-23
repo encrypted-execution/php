@@ -11,6 +11,18 @@ This is a moving-target / code-diversity defense (the language-layer
 instantiation of the Encrypted Execution thesis), not a confidentiality
 boundary.
 
+**Why PHP.** Zend is a near-textbook lex/yacc interpreter (an re2c scanner,
+`Zend/zend_language_scanner.l`, and a bison grammar,
+`Zend/zend_language_parser.y`), so this engine serves as the reference
+implementation for every layer of the technique: lexical renaming in the
+scanner, grammar/syntax changes (in progress, opt-in), entry-point traps (open
+tags), per-instance dialects, and transformation of trusted code. The same
+ideas apply to ISAs, ABIs and the kernel
+([encrypted-linux](https://github.com/encrypted-execution/encrypted-linux),
+[evasive-linux](https://github.com/encrypted-execution/evasive-linux)), and a
+per-site JavaScript dialect in a Chrome fork is planned future work. See
+[Why PHP: a reference implementation](../README.md#why-php-a-reference-implementation).
+
 ## Layout
 - `scrambler/`   — Rust tool: picks the dialect, patches the Zend scanner (and `zend_API.c`, below), emits `token-map.json`. `--strict` (used by the images) fails on any patch site it cannot find, so a PHP version whose sources moved never yields a partial dialect.
 - `transformer/` — PHP tool: rewrites application source into the dialect using PHP's own tokenizer (run by the vanilla CLI).

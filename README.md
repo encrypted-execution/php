@@ -71,6 +71,47 @@ docker exec ee-demo php -r 'echo "hi";'
 docker rm -f ee-demo
 ```
 
+## Why PHP: a reference implementation
+
+PHP is the demonstration vehicle, not the end goal. The Zend engine is close to
+a textbook lex/yacc interpreter: an re2c scanner
+(`Zend/zend_language_scanner.l`) feeds a bison grammar
+(`Zend/zend_language_parser.y`). That makes it the cleanest place to show every
+layer of the technique in one working system, and this repository is intended
+as a reference implementation of all of them:
+
+* **Lexical:** keywords, operators, symbols and the close tag renamed in the
+  scanner (on by default).
+* **Grammar/syntax:** changing the grammar itself, such as statement order
+  (in progress, opt-in).
+* **Entry points:** secret open tags, with vanilla `<?php` trapped and logged
+  as a honey trap (opt-in, [`SCRAMBLE_OPEN_TAG`](#secret-open-tags-opt-in-scramble_open_tag)).
+* **Per-instance dialects:** every container generates its own dialect.
+* **Transformation of trusted code:** the app is rewritten into the dialect at
+  start-up; code that did not go through the transformer does not parse.
+
+The same ideas apply below the language. A scanner's vocabulary plays the role
+of a processor's instruction encodings (ISA) or of an ABI's calling convention
+and syscall numbers: change it per build and code written for the canonical
+form fails to bind. [encrypted-linux](https://github.com/encrypted-execution/encrypted-linux)
+does this for the ABI and toolchain (seed-derived syscall numbers,
+argument-register permutation, a per-build ELF OSABI gate), and
+[evasive-linux](https://github.com/encrypted-execution/evasive-linux) for
+kernel code layout at runtime (continuous re-randomisation via livepatch, with
+a honey trap on stale addresses).
+
+**Future work:** JavaScript in a Chrome fork, where every website or JavaScript
+container gets its own scrambled dialect, so script that was not transformed
+for that site does not parse. The target deployments are systems where the
+operator controls all the code: digital sovereignty and embassy systems, and
+closed-loop systems such as point-of-sale terminals, banks, airline reservation
+systems and ATMs. Nothing for this exists in this repository yet.
+
+The approach is described in the [Encrypted Execution](https://encrypted-execution.com)
+thesis (Gore 2025). The patent underlying this work, USPTO 10,733,303
+(Polymorphic Code Translation Systems and Methods, Gore et al.), is pledged to
+the public domain by the author.
+
 ## Supported tags
 
 | Tags | PHP | Variant | Dockerfile |
