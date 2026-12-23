@@ -10,6 +10,17 @@ _started=()
 cleanup_containers() { for c in "${_started[@]:-}"; do [ -n "$c" ] && docker rm -f "$c" >/dev/null 2>&1; done; return 0; }
 trap cleanup_containers EXIT
 
+# With a scrambled grammar the entrypoint turns display_errors off (errors are
+# logged only: a visible syntax error is a grammar oracle). Tests that compare
+# error output in response bodies with unscrambled PHP start their scrambled
+# containers with "${SHOW_ERRORS[@]}" (EE_DISPLAY_ERRORS=on on such images);
+# grammar-errors-test.sh checks the Off default itself.
+SHOW_ERRORS=()
+if docker image inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$IMG" 2>/dev/null \
+        | grep -qE '^SCRAMBLE_GRAMMAR=(1|true|TRUE|True|yes|YES|Yes|on|ON|On)$'; then
+    SHOW_ERRORS=(-e EE_DISPLAY_ERRORS=on)
+fi
+
 PASS=0; FAIL=0
 pass() { echo "PASS  $*"; PASS=$((PASS+1)); }
 fail() { echo "FAIL  $*"; FAIL=$((FAIL+1)); }

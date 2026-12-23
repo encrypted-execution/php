@@ -408,6 +408,9 @@ gets none.
   grammar seed, so zend-diff also accepts, mechanically, a test whose vanilla
   output is a parse error and where every differing line on both sides is a
   parse error message.
+* **Error messages** (§8.1): `engine/tests/grammar-errors-test.sh` runs about
+  30 attack probes against a grammar-on build and a control build that keeps
+  vanilla messages.
 * **Negative**: lexical-only code, in vanilla statement order and dialect
   spelling, is rejected (build self-test, entrypoint self-check,
   `grammar-test.sh`).
@@ -433,16 +436,8 @@ gets none.
   into the same constraints as §4.3 rule 3, and much harder ones. Calls and
   operators are where vanilla-ordered code most easily stays valid with
   another meaning.
-* **Error messages reveal the grammar.** Bison's messages name the expected
-  token: `syntax error, unexpected token "{", expecting "return"`. An attacker
-  who can see parse errors and already knows the spelling learns each
-  construct's variant in at most a few probes. That is about 30 probes for
-  all fifteen constructs, not 2^15.58. Keep `display_errors` off in
-  production (the images log parse errors, which is where they are useful
-  as a detection signal). A dialect could also drop the `expecting` list
-  (bison's `parse.error simple` instead of PHP's verbose messages). That was
-  not done, because it would change the messages of every syntax error, which
-  vanilla tests and users compare.
+* **Error messages** are an oracle on the grammar when an attacker can see
+  them. See §8.1.
 * **Small space.** 15.58 bits, versus the lexical layer's hundreds. The gain
   is in kind: a second, independent secret at another layer.
 * **Constructs not covered**, with reasons:
@@ -464,6 +459,95 @@ gets none.
   `var_export` caches, phar stubs built by vanilla PHP) fails, exactly as with
   the lexical layer. The engine's own runtime compiles are expressions (§9),
   which grammar scrambling does not touch.
+
+### 8.1 Error messages
+
+The php images ship no `php.ini`, so `display_errors` is effectively on, and
+a parse error is printed to whoever sent the code (with a scrambled grammar,
+no longer: see the end of this section). Vanilla bison messages leak twice:
+
+1. **The expected-token list spells the grammar.**
+   `syntax error, unexpected token "{", expecting "return"` names the token
+   the scrambled rule wants next, so one probe per construct reads out its
+   order.
+2. **Tokens are named by their vanilla names.** `unexpected token "if"` for
+   a dialect token translates the dialect: the attacker learns the spelling
+   of every keyword they can make the parser trip on.
+
+With `SCRAMBLE_GRAMMAR` on, the scrambler also switches the parser to
+`%define parse.error custom` with its own `yyreport_syntax_error`
+(`grammar::hide_error_details` in `engine/scrambler/src/grammar.rs`). The
+message is still a `ParseError` with its line,
+`syntax error, unexpected <X>`, but:
+
+* there is no `, expecting ...` list;
+* a keyword or punctuation token is named by its **dialect** spelling, the
+  text the scanner matched (`unexpected token "^:%"`). The attacker wrote
+  that text, so it tells them nothing.
+
+Token classes (`identifier`, `variable`, `integer "1"`,
+`double-quoted string "x"`, `end of file`) keep their vanilla wording,
+because they do not depend on the dialect. With grammar scrambling off,
+nothing changes: the patch is applied only with `--grammar`, and grammar-off
+builds stay byte-identical (`flag-off-identity-test.sh`).
+`EE_GRAMMAR_KEEP_EXPECTED=1` at build time keeps vanilla messages. It exists
+only as the test control.
+
+**Measured** (`engine/tests/grammar-errors-test.sh`, which runs
+`grammar-attack.php` inside the image). The target dialect and six reference
+dialects share one spelling; the attacker knows the spelling, the construct
+table and the transformer.
+
+| Attack (probes) | Vanilla messages (control) | Shipped (hidden) |
+|---|---|---|
+| Messages with an expected-token list | 35 of 37 | 0 of 37 |
+| Decode: dialect token named by its vanilla name (8) | 8 of 8 | 0 of 8 |
+| Fingerprint: one vanilla-order probe per construct, compared with the references (14) | 10.58 of 15.58 bits | 7.58 of 15.58 bits |
+| Prefix oracle: candidate order + a sentinel line `1 1` (15) | 14 of 14 constructs | 14 of 14 constructs |
+
+So hiding the list closes the single-probe readout and the vanilla-name
+translation, and it lowers what a fixed set of probes learns. On its own it
+does **not** stop an adaptive attacker who sees error lines. Hiding the
+`unexpected <X>` part would not help either:
+
+* **The line number is a prefix-acceptance oracle.** Render a construct in a
+  candidate order and append a line that is always a syntax error. If the
+  error is reported on that line, the candidate parsed. That takes at most
+  Σ(n−1) = 17 probes for all fourteen constructs, whatever the message says.
+* **The token still carries information.** Which token is unexpected, and
+  where, differs between grammars. That is the 7.58 bits the fingerprint
+  still gets.
+
+**So, with a scrambled grammar, parse errors are not shown to the client.**
+When the dialect has a scrambled grammar, the entrypoint writes
+`conf.d/zz-encrypted-execution-grammar.ini` with `display_errors = Off`.
+Errors still go to the log (`log_errors = On`, the image's
+`encrypted-execution-logging.ini`), where they are a detection signal: code
+written for another dialect, or vanilla code, fails to parse. Grammar-off
+containers are not touched. `EE_DISPLAY_ERRORS=on` keeps PHP's setting for
+debugging and logs a warning. The `zz-` file sorts after the usual conf.d
+files, so a `php.ini` or an ordinary conf.d file does not turn display back on.
+
+Measured over HTTP (`grammar-errors-test.sh`): the running container's own
+dialect, and an attacker who knows its spelling, drops the 17 prefix probes
+into the served tree and reads only the responses.
+
+| | display_errors Off (default with the grammar) | `EE_DISPLAY_ERRORS=on` (control) |
+|---|---|---|
+| Responses carrying an error | 0 of 17 | 17 of 17 |
+| Oracle hits (sentinel line reached) | 0 | 8 |
+| Constructs recovered | the same as guessing with no probe at all | 14 of 14 |
+| Parse errors in `docker logs` | 17 of 17 | 17 of 17 |
+
+The oracle remains for anyone who can read the logs or run `php` in the
+container. They are inside the trust boundary already.
+
+**Remaining lexical leak (not grammar).** The scanner's own bracket checks,
+`Unmatched '}'` and `Unclosed '(' on line N`, name the vanilla bracket and
+not the dialect one. They print the bracket mapping of the lexical layer.
+They are in `zend_language_scanner.l`, not the parser, so they are outside
+this change. With a scrambled grammar, `display_errors = Off` hides them as
+well. Without one, they stay visible.
 
 ## 9. The engine's own runtime compiles
 

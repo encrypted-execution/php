@@ -137,6 +137,8 @@ jobs:
       # with --build-arg SCRAMBLE_GRAMMAR=true (bison regenerates the parser
       # for the baked dialect); the dialect suites on them, grammar-test.sh
       # (several grammar seeds, negative / control / cross-container),
+      # grammar-errors-test.sh (attack probes on syntax-error output, hidden vs
+      # a control build with vanilla messages),
       # zend-diff with the grammar known-divergence list added, and a random
       # sample of the conflict check (the exhaustive check is
       # grammar-conflicts.yml).
@@ -155,7 +157,7 @@ jobs:
               'echo "scrambled grammar constructs in the baked dialect: $(grep -c "\"@grammar\." /var/lib/encrypted-execution/token-map.json)"'
           done
 
-      - name: "Grammar: toy programs, regression corpus, drop-in HTTP, grammar seeds / negative / control / cross-container, conflict sample"
+      - name: "Grammar: toy programs, regression corpus, drop-in HTTP, grammar seeds / negative / control / cross-container, error-message attack, conflict sample"
         shell: bash
         run: |
           set -euo pipefail
@@ -165,6 +167,7 @@ jobs:
             docker run --rm -v "$PWD/engine/difftest:/difftest:ro" "$t" /difftest/cases.sh
             IMG="$t" engine/tests/dropin-test.sh
             IMG="$t" GSEEDS="1 2 ci-${{ github.run_id }}" engine/tests/grammar-test.sh
+            IMG="$t" engine/tests/grammar-errors-test.sh
             IMG="$t" SAMPLE=400 engine/tests/grammar-conflicts-test.sh
             # secret open tags on top of the grammar (both layers, as the
             # WordPress image runs them): header comments on the tag's line

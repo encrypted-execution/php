@@ -51,6 +51,14 @@
 #     see engine/docs/grammar-scrambling.md); code in the dialect's lexemes but
 #     vanilla statement order does not parse. Read by ee-build-dialect; baked
 #     dialects take it from --build-arg SCRAMBLE_GRAMMAR.
+#     With a scrambled grammar, display_errors is turned OFF
+#     (conf.d/zz-encrypted-execution-grammar.ini): a syntax error's line
+#     number would let a visitor probe the grammar (see the grammar doc,
+#     "Error messages"). Errors still go to the log (log_errors=On).
+#
+#   EE_DISPLAY_ERRORS=on (debugging only): keep PHP's display_errors setting
+#     with a scrambled grammar (logs a warning). Without a scrambled grammar
+#     the setting is never touched.
 #
 # Then hands off to upstream's docker-php-entrypoint (CMD apache2-foreground).
 set -Eeuo pipefail
@@ -187,6 +195,10 @@ if [ ! -d "$PHPLIB_PRISTINE" ]; then
     cp -a "$PHPLIB" "$PHPLIB_PRISTINE"
 fi
 
+# display_errors with a scrambled grammar (set below; never touched otherwise)
+GRAMMAR_INI="${PHP_INI_DIR:-/usr/local/etc/php}/conf.d/zz-encrypted-execution-grammar.ini"
+rm -f "$GRAMMAR_INI"
+
 if ! is_off "${SCRAMBLE_ON_START:-true}"; then
     log "scrambling ENABLED"
     # 0. which dialect: a fresh one per container (default) or the baked one
@@ -224,6 +236,18 @@ if ! is_off "${SCRAMBLE_ON_START:-true}"; then
 
     if grep -q '^  "@grammar\.' "$TOKEN_MAP"; then
         log "grammar: scrambled ($(grep -c '^  "@grammar\.' "$TOKEN_MAP") constructs in this dialect's own order)"
+        # a visible syntax error is a grammar oracle (its line tells whether a
+        # candidate statement order parsed): errors go to the log only
+        if [ -n "${EE_DISPLAY_ERRORS:-}" ] && ! is_off "$EE_DISPLAY_ERRORS"; then
+            log "WARNING: EE_DISPLAY_ERRORS=$EE_DISPLAY_ERRORS with a scrambled grammar: syntax errors shown to clients reveal the grammar (debugging only)"
+        else
+            printf '%s\n' '; encrypted-execution (docker-ee-entrypoint): this dialect has a scrambled grammar.' \
+                '; A syntax error shown to a client tells, by its line, whether a statement' \
+                '; order parsed: errors are logged only. EE_DISPLAY_ERRORS=on to show them.' \
+                'display_errors = Off' > "$GRAMMAR_INI"
+            chmod 0644 "$GRAMMAR_INI"
+            log "grammar: display_errors Off (errors are logged; EE_DISPLAY_ERRORS=on to show them)"
+        fi
     elif ! is_off "${SCRAMBLE_GRAMMAR:-false}"; then
         die "SCRAMBLE_GRAMMAR=${SCRAMBLE_GRAMMAR} but this dialect has no scrambled grammar (baked without --build-arg SCRAMBLE_GRAMMAR, or a container first started without it)"
     fi

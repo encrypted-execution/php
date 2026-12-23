@@ -70,7 +70,7 @@ ctl_lfi="$(body $((P+0)) 'lfi.php?f=/tmp/poison.txt')"
 echo "    lfi of a poisoned file: $(head -c 120 <<<"$ctl_lfi")"
 
 echo; echo "== SCRAMBLE_OPEN_TAG=true (container A) =="
-start a $((P+2)) -e SCRAMBLE_OPEN_TAG=true -v "$APP:/var/www/html:ro" "$IMG"
+start a $((P+2)) "${SHOW_ERRORS[@]}" -e SCRAMBLE_OPEN_TAG=true -v "$APP:/var/www/html:ro" "$IMG"
 wait_http $((P+2)) index.php a
 snap_a="$(snapshot $((P+2)))"
 tag_a="$(tags a)"
@@ -102,8 +102,8 @@ echo "    evil.php: $(grep -o 'Parse error[^<]*<[^<]*' <<<"$inj_body" | head -1)
 echo "    log: $(grep -m1 "$TRAP" <<<"$log_a")"
 
 echo; echo "== SCRAMBLE_OPEN_TAG=true, B (its own dialect) and C (its own, short_open_tag Off) =="
-start b $((P+3)) -e SCRAMBLE_OPEN_TAG=true -v "$APP:/var/www/html:ro" "$IMG"
-start c $((P+4)) -e SCRAMBLE_OPEN_TAG=true "${NOSHORT[@]}" -v "$APP:/var/www/html:ro" "$IMG"
+start b $((P+3)) "${SHOW_ERRORS[@]}" -e SCRAMBLE_OPEN_TAG=true -v "$APP:/var/www/html:ro" "$IMG"
+start c $((P+4)) "${SHOW_ERRORS[@]}" -e SCRAMBLE_OPEN_TAG=true "${NOSHORT[@]}" -v "$APP:/var/www/html:ro" "$IMG"
 wait_http $((P+3)) index.php b; wait_http $((P+4)) index.php c
 tag_b="$(tags b)"; tag_c="$(tags c)"
 snap_c="$(snapshot $((P+4)))"
@@ -113,7 +113,7 @@ echo "    B tags: $tag_b; A's payload in B: $(head -c 100 <<<"$xb_body" | tr '\n
 echo "    C tags: $tag_c; A's payload in C: $(head -c 100 <<<"$xc_body" | tr '\n' ' ')"
 
 echo; echo "== SCRAMBLE_OPEN_TAG=inert =="
-start inert $((P+5)) -e SCRAMBLE_OPEN_TAG=inert -v "$APP:/var/www/html:ro" "$IMG"
+start inert $((P+5)) "${SHOW_ERRORS[@]}" -e SCRAMBLE_OPEN_TAG=inert -v "$APP:/var/www/html:ro" "$IMG"
 wait_http $((P+5)) index.php inert
 snap_inert="$(snapshot $((P+5)))"
 drop inert /var/www/scrambled/evil.php "$PAYLOAD"
@@ -123,7 +123,7 @@ echo "    evil.php: $(head -c 80 <<<"$in_body")"
 echo "    log: $(grep -m1 "$TRAP" <<<"$log_inert")"
 
 echo; echo "== SCRAMBLE_OPEN_TAG unset (the default) =="
-start dflt $((P+6)) -v "$APP:/var/www/html:ro" "$IMG"
+start dflt $((P+6)) "${SHOW_ERRORS[@]}" -v "$APP:/var/www/html:ro" "$IMG"
 wait_http $((P+6)) index.php dflt
 snap_dflt="$(snapshot $((P+6)))"
 tag_dflt="$(tags dflt)"
