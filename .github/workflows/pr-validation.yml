@@ -80,6 +80,14 @@ jobs:
             echo "::group::$d"; IMG="ee-php:${d//\//-}-pr" engine/tests/app-exclude-test.sh; echo "::endgroup::"
           done
 
+      - name: App files owned by another uid in 1777 sticky directories transform (fs.protected_regular; control)
+        shell: bash
+        run: |
+          set -euo pipefail
+          for d in [0-9]*/*/apache; do
+            echo "::group::$d"; IMG="ee-php:${d//\//-}-pr" engine/tests/app-owner-test.sh; echo "::endgroup::"
+          done
+
       - name: Blocked injections logged (log_errors on; dropped vanilla file -> Parse error in docker logs; control with log_errors off; quiet start-up; CLI)
         shell: bash
         run: |
