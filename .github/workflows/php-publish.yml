@@ -113,6 +113,10 @@ jobs:
         shell: bash
         run: IMG="$LOCAL" engine/tests/app-owner-test.sh
 
+      - name: Served tree read-only to the web server
+        shell: bash
+        run: IMG="$LOCAL" engine/tests/served-readonly-test.sh
+
       - name: Drop-in HTTP test (success, injection control, injection rejected, default ON, isolation)
         shell: bash
         run: IMG="$LOCAL" engine/tests/dropin-test.sh

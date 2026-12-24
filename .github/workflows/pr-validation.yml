@@ -88,6 +88,14 @@ jobs:
             echo "::group::$d"; IMG="ee-php:${d//\//-}-pr" engine/tests/app-owner-test.sh; echo "::endgroup::"
           done
 
+      - name: Served tree read-only to the web server (root:root 0755/0644; PHP and shell writes as www-data refused; excluded path writable; control EE_SERVED_WRITABLE=true)
+        shell: bash
+        run: |
+          set -euo pipefail
+          for d in [0-9]*/*/apache; do
+            echo "::group::$d"; IMG="ee-php:${d//\//-}-pr" engine/tests/served-readonly-test.sh; echo "::endgroup::"
+          done
+
       - name: Blocked injections logged (log_errors on; dropped vanilla file -> Parse error in docker logs; control with log_errors off; quiet start-up; CLI)
         shell: bash
         run: |

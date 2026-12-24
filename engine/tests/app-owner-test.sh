@@ -39,7 +39,11 @@ pr="$(docker run --rm --entrypoint cat "$IMG" /proc/sys/fs/protected_regular 2>/
 echo "== kernel fs.protected_regular=$pr (1/2: the condition this test guards is live) =="
 
 docker rm -f "$C" >/dev/null 2>&1 || true
-docker create --name "$C" -p "127.0.0.1:$P:80" "$IMG" >/dev/null; _started+=("$C")
+# EE_SERVED_WRITABLE=true: the served copy keeps the source's owners and
+# modes after the transform, so the in-place rewrite (owner/mode kept) and the
+# sticky-directory control can be checked there. The transform itself runs
+# before the served-tree hardening either way (served-readonly-test.sh).
+docker create --name "$C" -p "127.0.0.1:$P:80" -e EE_SERVED_WRITABLE=true "$IMG" >/dev/null; _started+=("$C")
 # the entries, not ".": /var/www/html itself keeps the image's 1777 www-data
 # (built in a container, so the owners are set the same on any host: files
 # uid 1001, shared/ owned by www-data like the WordPress image's 1777 wp-content)
