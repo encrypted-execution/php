@@ -48,6 +48,7 @@ IMG=ee-php:dev engine/tests/per-container-test.sh
 IMG=ee-php:dev engine/tests/secrecy-test.sh
 IMG=ee-php:dev engine/tests/app-exclude-test.sh
 IMG=ee-php:dev engine/tests/app-owner-test.sh
+IMG=ee-php:dev engine/tests/served-readonly-test.sh
 IMG=ee-php:dev engine/tests/dropin-test.sh
 IMG=ee-php:dev engine/tests/validate.sh
 docker run --rm -v "$PWD/engine/difftest:/difftest:ro" ee-php:dev /difftest/cases.sh

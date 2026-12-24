@@ -27,6 +27,11 @@
 #        e.g. wp-content/uploads) are not copied or transformed: the copy gets
 #        a symlink to the original instead (data directories). PHP files
 #        reached through them are vanilla, so they do not parse.
+#        The served copy is then root:root, directories 0755, files 0644
+#        (0755 with an execute bit), so the web server cannot change served
+#        code; excluded paths keep their own ownership and modes.
+#        EE_SERVED_WRITABLE=true keeps the source's ownership and modes
+#        (warning logged).
 #     4. point Apache at SCRAMBLED_ROOT: every `/var/www/html` in the Apache
 #        config becomes SCRAMBLED_ROOT, and an APACHE_DOCUMENT_ROOT under
 #        APP_ROOT is remapped the same way (upstream's documented docroot knob)
@@ -84,6 +89,8 @@ trap 'die "entrypoint failed at line $LINENO: $BASH_COMMAND"' ERR
 # Fail closed: only an explicit "off" value disables scrambling; unset, empty,
 # or unrecognised values all keep it ON.
 is_off() { case "${1:-}" in 0|false|FALSE|False|no|NO|No|off|OFF|Off) return 0;; *) return 1;; esac; }
+# Opt-ins that loosen a protection need an explicit "on" value.
+is_on() { case "${1:-}" in 1|true|TRUE|True|yes|YES|Yes|on|ON|On) return 0;; *) return 1;; esac; }
 
 # Install a snapshot as the live file via temp + rename (atomic per file).
 activate() { # snapshot live
@@ -183,6 +190,33 @@ copy_app() {
         ln -s "$APP_ROOT/$p" "$SCRAMBLED_ROOT/$p"
         log "EE_APP_EXCLUDE: $SCRAMBLED_ROOT/$p -> $APP_ROOT/$p (not copied, not transformed)"
     done
+}
+
+# The served, transformed tree is code: the web server must not be able to
+# change it. Everything copied into SCRAMBLED_ROOT becomes root:root,
+# directories 0755, files 0644 (0755 if the source file had an execute bit):
+# no world-writable or sticky bits, nothing www-data can create, modify or
+# delete. EE_APP_EXCLUDE links are not followed: an excluded path keeps the
+# original's ownership and modes (the supported way to give the app a
+# writable directory: uploads, caches). EE_SERVED_WRITABLE=true keeps the
+# source's ownership and modes instead (logs a warning).
+harden_served() {
+    if is_on "${EE_SERVED_WRITABLE:-}"; then
+        log "WARNING: EE_SERVED_WRITABLE=$EE_SERVED_WRITABLE: $SCRAMBLED_ROOT keeps the source's ownership and modes; if the web server can write it, it can change served code (use EE_APP_EXCLUDE for writable directories instead)"
+        return
+    fi
+    if [ -n "${EE_SERVED_WRITABLE:-}" ] && ! is_off "$EE_SERVED_WRITABLE"; then
+        log "EE_SERVED_WRITABLE='$EE_SERVED_WRITABLE' not recognised: served tree hardened (set true to opt out)"
+    fi
+    # find never follows symlinks (-P): the EE_APP_EXCLUDE links' targets are
+    # left alone, and the links themselves carry no permissions
+    find -P "$SCRAMBLED_ROOT" ! -type l -exec chown root:root {} +
+    find -P "$SCRAMBLED_ROOT" -type d -exec chmod 0755 {} +
+    find -P "$SCRAMBLED_ROOT" -type f -perm /0111 -exec chmod 0755 {} +
+    find -P "$SCRAMBLED_ROOT" -type f ! -perm /0111 -exec chmod 0644 {} +
+    # anything else (fifos, sockets, devices: not code) loses group/other write
+    find -P "$SCRAMBLED_ROOT" ! -type l ! -type d ! -type f -exec chmod go-w,-t {} +
+    log "served tree $SCRAMBLED_ROOT: root:root, directories 0755, files 0644/0755 (not writable by the web server; EE_APP_EXCLUDE paths keep their own)"
 }
 
 for f in "$BINDIR/php.vanilla" "$BINDIR/php.scrambled" "$MODDIR/libphp.so.vanilla" "$MODDIR/libphp.so.scrambled"; do
@@ -333,6 +367,7 @@ if ! is_off "${SCRAMBLE_ON_START:-true}"; then
     copy_app
     "$VANILLA_PHP" "$TRANSFORMER" --dir "$SCRAMBLED_ROOT" "$TOKEN_MAP" php 2>&1 | sed 's/^/[encrypted-execution]   app: /' >&2
     log "app $APP_ROOT deep-copied to $SCRAMBLED_ROOT and transformed into the dialect"
+    harden_served
 
     # 4. Apache serves the transformed copy
     if [ -d /etc/apache2 ]; then

@@ -206,7 +206,8 @@ What the entrypoint does on every start (scrambling on):
    the dialect, so `pear` and `pecl` keep working;
 3. deep-copies `/var/www/html` (it can be mounted read-only) to
    `/var/www/scrambled` and transforms every `.php` file in the copy, except
-   the paths in `EE_APP_EXCLUDE` (below);
+   the paths in `EE_APP_EXCLUDE` (below), then makes the copy read-only to
+   the web server (below);
 4. points Apache at the copy: `/var/www/html` in the Apache config becomes
    `/var/www/scrambled`, and an `APACHE_DOCUMENT_ROOT` under `/var/www/html` is
    remapped the same way (`/var/www/html/public` -> `/var/www/scrambled/public`).
@@ -235,6 +236,27 @@ Parse error. Without the exclusion, a file uploaded into the app tree would be
 copied and transformed (and so run) at the next container start; excluding
 upload directories closes that. A missing directory is created in the mount
 if it is writable; absolute paths and `..` stop the container.
+
+## The served copy is read-only to the web server: `EE_SERVED_WRITABLE`
+
+The transformed copy is code, so after the transform `/var/www/scrambled` and
+everything copied into it are owned by `root:root`, with directories `0755`
+and files `0644` (`0755` for files that had an execute bit), and no
+world-writable or sticky bits, whatever the source's ownership and modes. The
+web server (`www-data`) cannot create, modify or delete anything there, so an
+attacker who gets code execution or a file-write primitive through the app
+cannot plant or change served files. The source in `/var/www/html` is not
+touched.
+
+Paths in `EE_APP_EXCLUDE` are links to the original and keep its ownership
+and modes: that is how to give the app a writable directory (uploads,
+caches). An app that writes elsewhere in its own tree at run time (a
+self-updater, a generated config) should have that path excluded.
+
+`EE_SERVED_WRITABLE=true` keeps the source's ownership and modes in the copy
+instead, as before this hardening, and logs a warning. Writes there are lost
+at the next start anyway (the copy is rebuilt), and any PHP written there is
+vanilla and does not parse.
 
 ## Secret open tags (opt-in): `SCRAMBLE_OPEN_TAG`
 
@@ -372,6 +394,7 @@ with a new seed whenever you want to rotate the dialect.
 | `SCRAMBLE_SEED` | random | Seed for the per-container dialect (same seed, same dialect; keep it secret) |
 | `SCRAMBLE_FACTORS` | `all` | Factors of the per-container dialect: `keywords,operators,symbols,syntax` or `all` |
 | `EE_APP_EXCLUDE` | empty | Paths under `APP_ROOT` (`:` or newline separated) symlinked into the served copy instead of copied and transformed (data directories) |
+| `EE_SERVED_WRITABLE` | `false` | `true` keeps the source's ownership and modes in the served copy instead of `root:root` `0755`/`0644` (logs a warning). Use `EE_APP_EXCLUDE` for writable directories instead |
 | `--build-arg SCRAMBLE_SEED` | random | Seed for the image's baked dialect (keep it private) |
 | `--build-arg SCRAMBLE_FACTORS` | `all` | Factors of the baked dialect |
 | `SCRAMBLE_OPEN_TAG` | `false` | Opt-in secret open tags (above): `true` traps a vanilla `<?php`/`<?=`, `inert` serves it as HTML; both log it |
@@ -460,8 +483,14 @@ and runs:
   exclusion it would), writes persist, unsafe entries stop the container;
 * `engine/tests/app-owner-test.sh`: app files owned by another uid in
   world-writable sticky (1777) directories, the php image's `/var/www/html`
-  among them, are transformed in place and served (owner and mode kept) when
+  among them, are transformed in place and served (owner and mode kept, with
+  `EE_SERVED_WRITABLE=true`) when
   the kernel's `fs.protected_regular` refuses `O_CREAT` opens there (control);
+* `engine/tests/served-readonly-test.sh`: the served copy is `root:root`,
+  `0755`/`0644`, no world-writable or sticky bits; `www-data` cannot create,
+  modify, delete, rename or chmod anything in it from PHP or a shell; the
+  `EE_APP_EXCLUDE` path stays writable; control: with `EE_SERVED_WRITABLE=true`
+  the same PHP writes succeed;
 * `engine/tests/dropin-test.sh`: the same app scrambled vs not, byte-identical over HTTP;
 * `engine/tests/logging-test.sh`: a dropped vanilla file is rejected and its
   Parse error is in `docker logs` (control: with `log_errors = Off` it is not);
