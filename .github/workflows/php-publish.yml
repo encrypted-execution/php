@@ -109,6 +109,10 @@ jobs:
         shell: bash
         run: IMG="$LOCAL" engine/tests/app-exclude-test.sh
 
+      - name: App files owned by another uid in 1777 sticky directories
+        shell: bash
+        run: IMG="$LOCAL" engine/tests/app-owner-test.sh
+
       - name: Drop-in HTTP test (success, injection control, injection rejected, default ON, isolation)
         shell: bash
         run: IMG="$LOCAL" engine/tests/dropin-test.sh

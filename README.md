@@ -458,6 +458,10 @@ and runs:
 * `engine/tests/app-exclude-test.sh`: `EE_APP_EXCLUDE` paths are symlinks,
   never transformed, vanilla PHP in them does not run (control: without the
   exclusion it would), writes persist, unsafe entries stop the container;
+* `engine/tests/app-owner-test.sh`: app files owned by another uid in
+  world-writable sticky (1777) directories, the php image's `/var/www/html`
+  among them, are transformed in place and served (owner and mode kept) when
+  the kernel's `fs.protected_regular` refuses `O_CREAT` opens there (control);
 * `engine/tests/dropin-test.sh`: the same app scrambled vs not, byte-identical over HTTP;
 * `engine/tests/logging-test.sh`: a dropped vanilla file is rejected and its
   Parse error is in `docker logs` (control: with `log_errors = Off` it is not);

@@ -177,8 +177,35 @@ class TokenAwareTransformer {
         $code = file_get_contents($inputFile);
         $transformed = $this->transform($code);
 
-        $result = file_put_contents($outputFile, $transformed);
-        return $result !== false;
+        return self::writeFile($outputFile, $transformed);
+    }
+
+    // Rewrite an existing file in place, opened WITHOUT O_CREAT. With the
+    // kernel's fs.protected_regular (on by default on many distributions,
+    // e.g. the GitHub arm64 runners), an O_CREAT open of an existing file in
+    // a world-writable sticky directory is refused with EACCES, even for
+    // root, when the file is owned by neither the opener nor the directory's
+    // owner. The php image's /var/www/html is 1777 (owned by www-data) and the
+    // deep copy keeps that mode, so app files owned by any other uid (docker
+    // cp, a bind mount, an unpacked archive) could not be rewritten with
+    // file_put_contents. An in-place rewrite also keeps the file's owner and
+    // mode. New files are created as before.
+    private static function writeFile($path, $data) {
+        if (!is_file($path)) {
+            return file_put_contents($path, $data) !== false;
+        }
+        $h = fopen($path, 'r+');                  // O_RDWR: no O_CREAT
+        if ($h === false) {
+            return false;
+        }
+        $ok = ftruncate($h, 0);
+        for ($off = 0, $len = strlen($data); $ok && $off < $len; $off += $n) {
+            $n = fwrite($h, substr($data, $off));
+            if ($n === false || $n === 0) {
+                $ok = false;
+            }
+        }
+        return fclose($h) && $ok;
     }
 
     public function transform($phpCode) {
