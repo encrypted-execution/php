@@ -669,7 +669,10 @@ applies the same filter to the transformed file and independently runs
 the filtered include in a fresh process. It constructs the expected
 output from the original first include plus that fresh result and
 requires byte-exact stdout, stderr and exit status. Only that exact
-runtime case can enter \texttt{self-rewrite-auto.txt}. Any other
+runtime case can enter \texttt{self-rewrite-auto.txt}. Grammar-on has a
+separate narrow filter only for tests already invalid under vanilla PHP:
+every differing output line on both sides must be a parse-error message,
+and the exit-status comparison must be unchanged. Any remaining
 unexpected mismatch fails. Listed divergences that no longer occur are
 reported in \texttt{stale.txt} for review, rather than inflating the
 pass result or hiding a new mismatch.

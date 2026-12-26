@@ -556,13 +556,18 @@ and runs:
 * `engine/difftest/zend-diff.sh`: PHP's own language tests (`Zend/tests`,
   `tests/lang`, `ext/tokenizer/tests`) run vanilla vs scrambled, at runtime and
   at the opcode level; every difference must be a listed by-design divergence
-  or pass an exact dynamic-cause gate. The current gate handles only the
-  `Zend/tests/bug78406.php` runtime case: when a dialect lexeme contains `bug`,
+  or pass an exact layer-specific dynamic-cause gate. The self-rewrite gate
+  handles only the `Zend/tests/bug78406.php` runtime case: when a dialect
+  lexeme contains `bug`,
   it independently repeats that test's filtered include of its own transformed
   source and requires the reconstructed stdout, stderr and exit status to
-  match the original mismatch byte for byte. A parser defect or any other
-  mismatch still fails. Listed divergences that no longer occur are reported in
-  `stale.txt` for cleanup; they are not confused with unexpected mismatches.
+  match the original mismatch byte for byte. With grammar scrambling on, a
+  separate filter accepts only cases that were already syntax errors under
+  vanilla PHP, only when every differing line on both sides is a parse-error
+  message and the exit-status comparison is unchanged. Every remaining
+  unexpected mismatch fails. Listed divergences that no longer occur are
+  reported in `stale.txt` for cleanup; they are not confused with unexpected
+  mismatches.
   The corpus and language-test totals are run outputs, not fixed claims about
   every future php-src archive.
 

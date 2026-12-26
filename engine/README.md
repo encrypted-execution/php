@@ -194,13 +194,18 @@ upstream-compatible at-rest permissions before the entrypoint runs.
   `zend-nondeterministic.txt` and excluded from the runtime comparison only, on
   top of the automatic flaky detection. Every PR (toy-validation job).
   A listed entry that stops diverging is exported to `stale.txt` as informational
-  cleanup evidence. An unlisted difference fails unless it is exactly the one
-  accepted dynamic case, `Zend/tests/bug78406.php` at runtime: this test filters
+  cleanup evidence. An unlisted difference fails unless an exact layer-specific
+  gate accounts for it. For self-rewritten source the accepted case is only
+  `Zend/tests/bug78406.php` at runtime: this test filters
   its own transformed source, and `self-rewrite-gate.sh` independently replays
   that filtered include in a fresh process and requires byte-identical stdout,
   stderr and exit status. The gate first requires the known vanilla result, a
   scrambled parse error, and an actual `bug` substring in a dialect replacement;
   it does not blanket-ignore self-rewriting tests or parser mismatches.
+  Separately, grammar-on accepts only already-invalid vanilla syntax-error
+  tests whose differences consist exclusively of parse-error lines on both
+  sides and whose exit-status comparison is unchanged. Any remaining
+  unexpected mismatch fails.
 * `corpus-diff.sh`: lint + opcode differential over any PHP tree
   (`-v SRC:/corpus`).
 
