@@ -342,7 +342,8 @@ plus about 1.5 s for WordPress' transform. Limits:
 * parse errors are not shown to clients: with a scrambled grammar the
   entrypoint sets `display_errors = Off` (they are logged; a visible error's
   line number would let a visitor probe the grammar in about 17 requests).
-  `EE_DISPLAY_ERRORS=on` shows them again for debugging. The messages also
+  Only an explicitly recognized true `EE_DISPLAY_ERRORS` value shows them again
+  for debugging; unrecognized values keep errors Off and log a warning. The messages also
   drop the expected-token list and name tokens by their dialect spelling;
 * expression statements keep PHP's structure.
 
@@ -383,6 +384,13 @@ with a new seed only regenerate the scanner and relink (seconds). Leaving
 `SCRAMBLE_SEED` empty also gives a fresh random dialect. Rebuild and redeploy
 with a new seed whenever you want to rotate the dialect.
 
+The generated Dockerfiles pin `PHP_BASE` to the reviewed official
+multi-architecture registry digest for their version/suite. To update it,
+resolve and review the new upstream index digest, change its explicit mapping
+in `apply-templates.sh`, regenerate, and validate. A deliberate one-off
+`--build-arg PHP_BASE=<ref>` override is available for controlled upstream
+testing. See [`CONTRIBUTING.md`](CONTRIBUTING.md#updating-the-pinned-official-php-base).
+
 ## Options
 
 | Setting | Default | Meaning |
@@ -395,13 +403,14 @@ with a new seed whenever you want to rotate the dialect.
 | `SCRAMBLE_FACTORS` | `all` | Factors of the per-container dialect: `keywords,operators,symbols,syntax` or `all` |
 | `EE_APP_EXCLUDE` | empty | Paths under `APP_ROOT` (`:` or newline separated) symlinked into the served copy instead of copied and transformed (data directories) |
 | `EE_SERVED_WRITABLE` | `false` | `true` keeps the source's ownership and modes in the served copy instead of `root:root` `0755`/`0644` (logs a warning). Use `EE_APP_EXCLUDE` for writable directories instead |
+| `--build-arg PHP_BASE` | version/suite's pinned official digest | Override the reviewed upstream base for a controlled update; regenerate the template mapping to change the default |
 | `--build-arg SCRAMBLE_SEED` | random | Seed for the image's baked dialect (keep it private) |
 | `--build-arg SCRAMBLE_FACTORS` | `all` | Factors of the baked dialect |
 | `SCRAMBLE_OPEN_TAG` | `false` | Opt-in secret open tags (above): `true` traps a vanilla `<?php`/`<?=`, `inert` serves it as HTML; both log it |
 | `--build-arg SCRAMBLE_OPEN_TAG` | `false` | The same for the baked dialect, and the default of `SCRAMBLE_OPEN_TAG` in the image |
 | `SCRAMBLE_GRAMMAR` | `false` | Opt-in grammar scrambling (below): the dialect also has its own statement structure |
 | `SCRAMBLE_GRAMMAR_SEED` | derived from `SCRAMBLE_SEED` | Seed for the grammar alone (same spelling, different grammar; keep it secret) |
-| `EE_DISPLAY_ERRORS` | empty | With a scrambled grammar, `display_errors` is forced `Off` (errors are logged). `on` keeps PHP's setting, for debugging only (logs a warning). No effect without a scrambled grammar |
+| `EE_DISPLAY_ERRORS` | empty | With a scrambled grammar, `display_errors` is forced `Off` (errors are logged). Only an explicitly recognized true value keeps PHP's setting, for debugging only (logs a warning). Unknown values keep it Off and warn. No effect without a scrambled grammar |
 | `--build-arg SCRAMBLE_GRAMMAR` | `false` | The same for the baked dialect, and the default of `SCRAMBLE_GRAMMAR` in the image |
 
 ## Dialect secrecy inside the container
@@ -414,7 +423,8 @@ entrypoint has run (it also repairs them if a derived image loosened them):
 | `/var/lib/encrypted-execution/` (token map) | `0700` dir, map `0600`, root |
 | `/usr/local/src/encrypted-execution/php` (patched scanner, objects, unstripped binaries) | `0700` root |
 | `/usr/lib/apache2/modules/libphp.so` and `libphp.so.scrambled` | `0600` root: Apache loads modules as root before it starts the `www-data` workers |
-| `/usr/local/bin/php` and `php.scrambled` | `0711` root: **execute-only**. `www-data` can run the CLI (cron jobs, `su www-data -s /bin/sh -c 'php ...'`) but not read it, and a process whose binary its user cannot read is non-dumpable, so `/proc/<pid>/mem` is closed too |
+| `/usr/local/bin/php` and `php.scrambled` | `0711` root: **execute-only**. `www-data` can run the scrambled CLI (cron jobs, `su www-data -s /bin/sh -c 'php ...'`) but not read it, and a process whose binary its user cannot read is non-dumpable, so `/proc/<pid>/mem` is closed too |
+| `/usr/local/bin/php.vanilla` | `0700` root: only root may read or execute the vanilla interpreter. The entrypoint and root-driven transformation use it before/after activation; unprivileged application processes cannot bypass the dialect through it |
 | `/usr/local/lib/php.ee-pristine` (vanilla PEAR copy) | `0700` root |
 
 `SCRAMBLE_SEED` is removed from the environment Apache and PHP inherit
@@ -423,9 +433,13 @@ through the environment rather than `argv`, and the log only shows a
 fingerprint (the first 16 hex digits of the token map's SHA-256). At rest the
 image keeps the vanilla `php` (`0755`), so `docker-php-ext-install`, `pecl` and
 `composer` in derived-image `RUN` steps work as usual.
+At rest the image keeps the snapshots with upstream-compatible derived-build
+permissions; the entrypoint makes `php.vanilla` root-only at runtime.
 `engine/tests/secrecy-test.sh` checks all of this as `www-data`, both from a
-shell and from PHP running in an Apache worker, with a control showing that
-the check detects a readable file.
+shell and from PHP running in an Apache worker, with a root execution control
+for the transformer and a control showing that the check detects a readable
+file. It also scans `/proc` during the real per-container build to prove the
+seed never appears in any process command line.
 
 What this does **not** hide: the served code itself. `www-data` has to read
 `/var/www/scrambled` to run it, so an attacker who can read arbitrary files
@@ -475,9 +489,10 @@ and runs:
   container; prints the rebuild and start times;
 * `engine/tests/secrecy-test.sh`: `www-data` (shell and Apache worker) cannot
   read the token map, the scrambled module/CLI, the build tree or the workers'
-  `/proc`; the seed is not in PHP's environment or the logs; `www-data` can
-  still run the CLI; a loosened file is detected (control) and re-hardened on
-  restart;
+  `/proc`, nor read or execute `php.vanilla`; the seed is not in PHP's
+  environment, logs or any process argv during the dialect build; root can run
+  the transformer and `www-data` can still run the scrambled CLI; a loosened
+  file is detected (control) and re-hardened on restart;
 * `engine/tests/app-exclude-test.sh`: `EE_APP_EXCLUDE` paths are symlinks,
   never transformed, vanilla PHP in them does not run (control: without the
   exclusion it would), writes persist, unsafe entries stop the container;
@@ -524,6 +539,17 @@ Publishing runs the same suites on the exact image before pushing it.
 
 # Deprecated images
 
+> **SECURITY WARNING: the original Go-pipeline image
+> `ghcr.io/encrypted-execution/encrypted-php8.5-apache-debian` must not be
+> relied upon for injection protection.** Its incomplete lexical coverage
+> permits execution through short-echo tags and backticks; it logs its token
+> dictionary, gives that dictionary broad permissions, and downloads old PHP
+> source without integrity verification. Its automatic publication is retired:
+> already-published images remain available for migration, but no mutable
+> `latest` will be published from that pipeline. This warning is only about the
+> named legacy image; **it does not apply to the current
+> `ghcr.io/encrypted-execution/php` images documented above.**
+
 ## `ghcr.io/encrypted-execution/scrambled-php`
 
 > **Deprecated:** use `ghcr.io/encrypted-execution/php:8.5-apache`.
@@ -539,14 +565,19 @@ transition period its `:latest` tag points at the newest
 
 > **Deprecated:** use `ghcr.io/encrypted-execution/php:8.5-apache`.
 
-The original Go-scrambler image, now built from
-[`legacy/go-pipeline/`](legacy/go-pipeline). It is still published and tested
-(the same suite as before) so existing users are not broken, but it gets no
-dialect fixes. It scrambles only keywords and one symbol, and known bugs remain:
-`Foo::class` fails, keyword-named members (`$x->class`, `$obj->list()`) break,
-and `"$a[list]"` reads a different array key. It is also used differently:
-scrambling is **off** unless `SCRAMBLE_ON_START=true`, PHP is recompiled at
-container start, and the app is mounted at `/vanilla-html`:
+**SECURITY WARNING: do not use this image as an injection defense.** The
+original Go-scrambler source is retained in
+[`legacy/go-pipeline/`](legacy/go-pipeline), but automatic publication of the
+image and its build tools has been retired. Existing registry images are not
+deleted. Incomplete lexical coverage permits short-echo/backtick execution; the
+dictionary is logged and broadly readable, and the legacy build downloads old
+source without integrity verification. It must not be relied upon for injection
+protection. None of these legacy findings describes the current
+`ghcr.io/encrypted-execution/php` image.
+
+For historical migration context only: the legacy image scrambles **off**
+unless `SCRAMBLE_ON_START=true`, recompiles PHP at container start, and mounts
+the app at `/vanilla-html`:
 
 ```bash
 docker run --rm -e SCRAMBLE_ON_START=true \

@@ -26,6 +26,8 @@
 #                      `docker logs`
 #   EE_DISPLAY_ERRORS=on (control): errors are shown again and the oracle
 #                      recovers the whole grammar; the entrypoint warns
+#   unknown value      display_errors stays Off, the oracle stays closed, every
+#                      error is logged, and the entrypoint warns about the value
 #
 # Asserted: hidden never prints an expected-token list or a vanilla token name;
 # control does (the control still leaks); hidden's fingerprint learns fewer bits
@@ -80,12 +82,15 @@ if [ -n "${R[hidden.messages]:-}" ] && [ -n "${R[control.messages]:-}" ]; then
          "${R[control.prefix_probes]}); only display_errors=Off closes it"
 fi
 
-echo "== over HTTP: display_errors default (Off with a scrambled grammar) vs EE_DISPLAY_ERRORS=on =="
+echo "== over HTTP: display_errors default/unknown (Off) vs EE_DISPLAY_ERRORS=on =="
 declare -A H
-for v in off on; do
+for v in off on unknown; do
     port=$((port+1))
-    if [ $v = on ]; then start "ge-http-$v" "$port" -e EE_DISPLAY_ERRORS=on -v "$ENGINE_DIR/tests:/t:ro" "$IMG"
-    else start "ge-http-$v" "$port" -v "$ENGINE_DIR/tests:/t:ro" "$IMG"; fi
+    case "$v" in
+        on) start "ge-http-$v" "$port" -e EE_DISPLAY_ERRORS=on -v "$ENGINE_DIR/tests:/t:ro" "$IMG";;
+        unknown) start "ge-http-$v" "$port" -e EE_DISPLAY_ERRORS=sometimes -v "$ENGINE_DIR/tests:/t:ro" "$IMG";;
+        *) start "ge-http-$v" "$port" -v "$ENGINE_DIR/tests:/t:ro" "$IMG";;
+    esac
     wait_http "$port" "" "ge-http-$v" || { fail "http $v: container not up"; logs "ge-http-$v" | tail -20; continue; }
     out="$(docker exec "${CNAME_PREFIX}ge-http-$v" php.vanilla /t/grammar-attack.php http x 2>&1)"
     grep -q '^RESULT http_probes ' <<<"$out" || { fail "http $v: attack did not run"; echo "$out" | tail -20; continue; }
@@ -95,9 +100,10 @@ for v in off on; do
     H[$v.logged]="$(logs "ge-http-$v" | grep -cE 'PHP Parse error: +syntax error, unexpected .* in /var/www/scrambled/ga-.*\.php on line [0-9]+')"
     H[$v.ini]="$(docker exec "${CNAME_PREFIX}ge-http-$v" sh -c 'cat "$PHP_INI_DIR/conf.d/zz-encrypted-execution-grammar.ini" 2>/dev/null | grep -v "^;"')"
     H[$v.warn]="$(logs "ge-http-$v" | grep -c 'WARNING: EE_DISPLAY_ERRORS=on with a scrambled grammar')"
+    H[$v.unknown_warn]="$(logs "ge-http-$v" | grep -c "WARNING: EE_DISPLAY_ERRORS='sometimes' not recognised: display_errors Off")"
     echo "    log: $(logs "ge-http-$v" | grep -m1 -oE '(grammar: display_errors Off.*|WARNING: EE_DISPLAY_ERRORS.*)')"
 done
-if [ -n "${H[off.http_probes]:-}" ] && [ -n "${H[on.http_probes]:-}" ]; then
+if [ -n "${H[off.http_probes]:-}" ] && [ -n "${H[on.http_probes]:-}" ] && [ -n "${H[unknown.http_probes]:-}" ]; then
     check "default: display_errors = Off written for the grammar (${H[off.ini]})" [ "${H[off.ini]}" = "display_errors = Off" ]
     check "default: no response body carries an error (${H[off.http_bodies_with_error]} of ${H[off.http_probes]})" \
         [ "${H[off.http_bodies_with_error]}" = 0 ]
@@ -108,5 +114,13 @@ if [ -n "${H[off.http_probes]:-}" ] && [ -n "${H[on.http_probes]:-}" ]; then
     check "control EE_DISPLAY_ERRORS=on: no conf.d override, warning logged" [ -z "${H[on.ini]}" -a "${H[on.warn]}" -ge 1 ]
     check "control EE_DISPLAY_ERRORS=on: errors shown (${H[on.http_bodies_with_error]} of ${H[on.http_probes]}) and the oracle recovers the grammar (${H[on.prefix_recovered]}, ${H[on.prefix_hits]} hits)" \
         [ "${H[on.http_bodies_with_error]}" -gt 0 -a "${H[on.prefix_recovered]%%/*}" = "${H[on.prefix_recovered]##*/}" ]
+    check "unknown EE_DISPLAY_ERRORS: display_errors = Off and warning logged (${H[unknown.ini]})" \
+        [ "${H[unknown.ini]}" = "display_errors = Off" -a "${H[unknown.unknown_warn]}" -ge 1 ]
+    check "unknown EE_DISPLAY_ERRORS: no response body carries an error (${H[unknown.http_bodies_with_error]} of ${H[unknown.http_probes]})" \
+        [ "${H[unknown.http_bodies_with_error]}" = 0 ]
+    check "unknown EE_DISPLAY_ERRORS: the line oracle never fires (${H[unknown.prefix_hits]} hits): recovered ${H[unknown.prefix_recovered]}, the same as guessing (${H[unknown.prefix_guess_baseline]})" \
+        [ "${H[unknown.prefix_hits]}" = 0 -a "${H[unknown.prefix_recovered]}" = "${H[unknown.prefix_guess_baseline]}" ]
+    check "unknown EE_DISPLAY_ERRORS: every probe's parse error is in docker logs (${H[unknown.logged]} of ${H[unknown.http_probes]})" \
+        [ "${H[unknown.logged]}" -ge "${H[unknown.http_probes]}" ]
 fi
 finish

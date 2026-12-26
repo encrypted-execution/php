@@ -1,7 +1,9 @@
 name: "Legacy: validate 8.5 Go-pipeline image (DEPRECATED)"
 
-# PR-time tests for the DEPRECATED legacy/go-pipeline image (the same suite
-# that gates its publish). Not a required check, so it may be path-filtered.
+# Optional PR-time historical regression checks for the DEPRECATED legacy
+# Go-pipeline source. Publication is retired: this workflow has no registry
+# login or push, and passing these tests is NOT an injection-protection claim.
+# Not a required check, so it may be path-filtered.
 on:
   pull_request:
     branches: [main]
@@ -9,6 +11,9 @@ on:
       - 'legacy/go-pipeline/**'
       - '.github/workflows/legacy-go-pipeline*.yml'
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   legacy:
@@ -21,7 +26,7 @@ jobs:
     timeout-minutes: 45
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Build legacy image
         shell: bash
         working-directory: ./legacy/go-pipeline/8.5/bookworm/apache/

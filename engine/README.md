@@ -147,7 +147,8 @@ In short:
   dialect spelling. Their line numbers would still reveal the grammar to an
   adaptive attacker, so the entrypoint sets `display_errors = Off` when the
   grammar is scrambled; errors are logged (`EE_DISPLAY_ERRORS=on` to show
-  them; `tests/grammar-errors-test.sh`);
+  them; an unrecognized non-empty value keeps them Off and warns;
+  `tests/grammar-errors-test.sh`);
 * expression statements are not restructured;
 * source that does not parse in vanilla PHP is left in vanilla order.
 
@@ -169,7 +170,10 @@ Vanilla PHP is the oracle: a program run under vanilla PHP and the same program
 transformed and run under the scrambled PHP, at the same path, must give
 identical stdout, stderr and exit code; compiled-only, the opcache opcode
 dumps must be identical. Both interpreters ship in every image (`php.vanilla`
-is the upstream build; with scrambling on, `php` is the scrambled one).
+is the upstream build; with scrambling on, `php` is the scrambled one). At
+runtime the entrypoint makes `php.vanilla` root-only `0700`; these differential
+and transformation tools run as root. Derived-image build steps still see the
+upstream-compatible at-rest permissions before the entrypoint runs.
 
 * `cases.sh`: regression corpus `difftest/cases/`, minimized repros of every
   bug found (`bugNN_*.php`) plus torture tests, each with its expected vanilla

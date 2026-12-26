@@ -44,6 +44,9 @@ on:
       - '.github/workflows/php-publish.yml'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 # One publish run per workflow per commit at a time: a second run for the same
 # commit (re-run, duplicate trigger) waits instead of racing on the same tags.
 concurrency:
@@ -80,10 +83,10 @@ jobs:
       LOCAL: ee-php:${{ matrix.version }}-apache-${{ matrix.suite }}-publish
     steps:
       - name: Checkout
-        uses: actions/checkout@v7
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v4
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
 
       - name: Build ${{ matrix.version }}/${{ matrix.suite }}/apache (fresh random dialect)
         shell: bash
@@ -137,7 +140,7 @@ jobs:
           docker run --rm -v "$PWD/engine/difftest:/difftest:ro" -v "$RUNNER_TEMP/zend:/results" \
             "$LOCAL" /difftest/zend-diff.sh 2>&1 | sed '/^  [0-9]*\/[0-9]*$/d'
 
-      - uses: docker/login-action@v4
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -169,8 +172,8 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: docker/setup-buildx-action@v4
-      - uses: docker/login-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
@@ -211,7 +214,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
       - name: repository_dispatch php-base-updated -> encrypted-execution/wordpress
         shell: bash
         env:

@@ -1,17 +1,27 @@
-> **DEPRECATED.** This is the original Go-scrambler image
-> (`ghcr.io/encrypted-execution/encrypted-php8.5-apache-debian`), kept building
-> and publishing from `legacy/go-pipeline/` for existing users only. Use
-> `ghcr.io/encrypted-execution/php:8.5-apache` (see the top-level README).
-> Paths below are relative to `legacy/go-pipeline/`.
+> # SECURITY WARNING — NO INJECTION-PROTECTION ASSURANCE
+>
+> **DO NOT RELY ON THIS LEGACY IMAGE FOR INJECTION PROTECTION.** This is the
+> original Go-scrambler image
+> (`ghcr.io/encrypted-execution/encrypted-php8.5-apache-debian`), not the current
+> `ghcr.io/encrypted-execution/php` image. Incomplete lexical coverage permits
+> execution through short-echo tags and backticks. The container logs its token
+> dictionary and gives the dictionary broad permissions. Its Dockerfile also
+> downloads old PHP source without a checksum or signature. Existing published
+> images are left available for migration, but automatic image/build-tools
+> publication is retired and mutable tags will no longer be updated. Migrate to
+> `ghcr.io/encrypted-execution/php:8.5-apache` (see the top-level README). The
+> historical material below is not a production-security claim. Paths below are
+> relative to `legacy/go-pipeline/`.
 
 # PHP 8.5 with Encrypted Execution
 
-This directory contains PHP 8.5.2 with complete Encrypted Execution support, including:
+This directory contains the historical PHP 8.5.2 Go-pipeline experiment. It
+is not complete injection protection; see the security warning above.
 
-- **Go-based Token Scrambler**: Fast, context-aware scrambling of PHP keywords
-- **Parser-Level Protection**: PHP recompiled with scrambled keywords
-- **PEAR/PECL Support**: Automatic transformation of PEAR files to use scrambled keywords
-- **Production-Ready**: Fully tested and documented
+- **Go-based Token Scrambler**: Scrambles a limited set of PHP keywords
+- **Parser-Level Experiment**: PHP recompiled with scrambled keywords
+- **PEAR/PECL Transformation**: Historical keyword transformation support
+- **Unsafe for production protection**: Regression tests do not close the documented bypasses
 
 ## Key Features
 
@@ -26,7 +36,7 @@ This directory contains PHP 8.5.2 with complete Encrypted Execution support, inc
 - **Python transformer**: Uses word-boundary regex for safe keyword replacement
 - **PEAR transformation**: ~200-300 PEAR files transformed after PHP scrambling
 - **Application transformation**: All PHP files in `/var/www/html` automatically transformed when scrambling is enabled
-- **Complete coverage**: All PEAR/PECL commands and your application work with scrambled PHP
+- **Limited coverage**: Short-echo/backtick bypasses and other lexical gaps remain
 
 ### 3. Build Process
 - **Multi-stage Docker build**: golang:1.21-bookworm builder + debian:bookworm-slim runtime
@@ -45,7 +55,7 @@ This container works exactly like standard PHP Docker images, but mount your PHP
 docker run --rm -v ./my-php-app:/vanilla-html -p 8080:80 encrypted-php:8.5-apache
 ```
 
-### With Scrambling Enabled (Production)
+### With Scrambling Enabled (Historical Experiment Only)
 
 ```bash
 docker run --rm -e SCRAMBLE_ON_START=true -v ./my-php-app:/vanilla-html -p 8080:80 encrypted-php:8.5-apache
@@ -89,7 +99,7 @@ services:
     volumes:
       - ./my-php-app:/vanilla-html
     environment:
-      - SCRAMBLE_ON_START=false  # Set to 'true' for production
+      - SCRAMBLE_ON_START=false  # Historical experiment only; not injection protection
     depends_on:
       - db
 
@@ -120,7 +130,7 @@ docker build -t encrypted-php:8.5-apache .
 
 ## Run
 
-### With Scrambling (Production)
+### With Scrambling (Historical Experiment Only)
 
 ```bash
 docker run -e SCRAMBLE_ON_START=true -p 8080:80 encrypted-php:8.5-apache
@@ -208,7 +218,7 @@ Comprehensive documentation from the development process is available in the php
 ✅ **Scrambled PHP Binary**: Rejects unscrambled code
 ✅ **PEAR Transformation**: All files transformed
 ✅ **PEAR Functionality**: pear/pecl commands work
-✅ **Production Ready**: Complete system functional
+⛔ **Retired for publication and unsafe as an injection defense**: migrate to the current `php` image
 
 ## License
 

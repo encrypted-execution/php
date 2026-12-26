@@ -25,7 +25,10 @@
 #               (seconds), install the scrambled CLI + module as snapshots,
 #               dialect material root-only
 
-ARG PHP_BASE=php:8.5-apache-trixie
+# Reproducible default: the official multi-architecture index digest, mapped by
+# version/suite in apply-templates.sh. Builders may deliberately override this
+# with --build-arg PHP_BASE=<ref> to test a controlled upstream update.
+ARG PHP_BASE=php:8.5-apache-trixie@sha256:482f5e761acf3dae9115046094165205ec33f6492de9d0f1fc714a634f2b2d5e
 
 # ---------------------------------------------------------------------------
 # (built on bookworm for every suite: the binary only needs glibc >= 2.36)

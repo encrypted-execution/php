@@ -25,7 +25,10 @@
 #               (seconds), install the scrambled CLI + module as snapshots,
 #               dialect material root-only
 
-ARG PHP_BASE=php:8.5-apache-bookworm
+# Reproducible default: the official multi-architecture index digest, mapped by
+# version/suite in apply-templates.sh. Builders may deliberately override this
+# with --build-arg PHP_BASE=<ref> to test a controlled upstream update.
+ARG PHP_BASE=php:8.5-apache-bookworm@sha256:064db5d626d35853eb910647cc0dfd9baa94ea19420afab8664d7951711ab877
 
 # ---------------------------------------------------------------------------
 # (built on bookworm for every suite: the binary only needs glibc >= 2.36)
