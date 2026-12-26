@@ -126,9 +126,9 @@ Apache variant, so here `8.5` and `latest` point at `8.5-apache` (trixie).
 The apache tags are exactly upstream's (`library/php` in
 docker-library/official-images): `php:8.5-apache` is Debian trixie, and
 bookworm only has `-bookworm` tags. The full-version tags (`8.5.14-...`) follow the
-upstream release the image was built from. Every publish also pushes immutable
-`<git-sha>-8.5-apache-<suite>` tags, `<git-sha>-8.5-apache` and `<git-sha>`
-(trixie). The dialect baked into each published image is random per publish,
+upstream release the image was built from. Every publish also pushes
+revision-qualified `<git-sha>-8.5-apache-<suite>` tags, `<git-sha>-8.5-apache`
+and `<git-sha>` (trixie). The dialect baked into each published image is random per publish,
 but by default no container uses it (next section).
 
 ## A new dialect for every container
@@ -215,6 +215,13 @@ What the entrypoint does on every start (scrambling on):
 Then it runs upstream's `docker-php-entrypoint` with your command
 (`apache2-foreground` by default).
 
+This is **source-level lexical binding, not cryptographic authorization or
+provenance**. Whatever the operator places in `APP_ROOT` before startup is
+trusted input and is transformed; the transformer does not decide who wrote it.
+Keep the source volume and derived-image build inputs under deployment access
+control. The runtime hardening below protects the generated served copy from
+the web-server user.
+
 ## Data directories: `EE_APP_EXCLUDE`
 
 The app is deep-copied on every start. Directories that hold data rather than
@@ -237,6 +244,17 @@ copied and transformed (and so run) at the next container start; excluding
 upload directories closes that. A missing directory is created in the mount
 if it is writable; absolute paths and `..` stop the container.
 
+## In-place transformation and `fs.protected_regular`
+
+The transformer writes each existing file in the served copy through an
+`r+` (`O_RDWR`, no `O_CREAT`) handle, rather than creating a replacement or
+using PHP's create/truncate convenience API. This works even when the source
+was owned by another uid in a world-writable sticky directory and the kernel's
+`fs.protected_regular` rules would reject an `O_CREAT` open. The regression
+test exercises that exact condition, including the php image's own
+`/var/www/html`. The subsequent default hardening still changes the copied
+served tree to `root:root` with the modes below; the source is never rewritten.
+
 ## The served copy is read-only to the web server: `EE_SERVED_WRITABLE`
 
 The transformed copy is code, so after the transform `/var/www/scrambled` and
@@ -255,8 +273,9 @@ self-updater, a generated config) should have that path excluded.
 
 `EE_SERVED_WRITABLE=true` keeps the source's ownership and modes in the copy
 instead, as before this hardening, and logs a warning. Writes there are lost
-at the next start anyway (the copy is rebuilt), and any PHP written there is
-vanilla and does not parse.
+at the next start anyway (the copy is rebuilt), and ordinary PHP generated at
+runtime remains untransformed vanilla rather than being made runnable by the
+writable setting.
 
 ## Secret open tags (opt-in): `SCRAMBLE_OPEN_TAG`
 
@@ -390,6 +409,15 @@ resolve and review the new upstream index digest, change its explicit mapping
 in `apply-templates.sh`, regenerate, and validate. A deliberate one-off
 `--build-arg PHP_BASE=<ref>` override is available for controlled upstream
 testing. See [`CONTRIBUTING.md`](CONTRIBUTING.md#updating-the-pinned-official-php-base).
+The generated files carry those same version/suite digest pins. GitHub Actions
+dependencies in the build, validation and publication workflows are likewise
+referenced by full commit SHA (with the release version kept as a review
+comment), rather than by a mutable action tag.
+
+Only the PHP 8.5 Apache variants in the table above are current supported
+images. The Rust engine under `engine/` is their implementation; the separate
+Go pipeline is retained solely as deprecated research and migration history
+(see below).
 
 ## Options
 
@@ -428,9 +456,13 @@ entrypoint has run (it also repairs them if a derived image loosened them):
 | `/usr/local/lib/php.ee-pristine` (vanilla PEAR copy) | `0700` root |
 
 `SCRAMBLE_SEED` is removed from the environment Apache and PHP inherit
-(`getenv()`, `$_SERVER`, `phpinfo()`), the seed is passed to the scrambler
-through the environment rather than `argv`, and the log only shows a
-fingerprint (the first 16 hex digits of the token map's SHA-256). At rest the
+(`getenv()`, `$_SERVER`, `phpinfo()`). It also reaches the first-start
+`ee-build-dialect`/scrambler pipeline **only through the environment, never
+through process arguments**: the secrecy test observes the real build in
+`/proc` and checks every process command line. The log only shows a fingerprint
+(the first 16 hex digits of the token map's SHA-256). The startup entrypoint
+runs as root; environment-based delivery is not a claim that other root
+processes cannot inspect startup state. At rest the
 image keeps the vanilla `php` (`0755`), so `docker-php-ext-install`, `pecl` and
 `composer` in derived-image `RUN` steps work as usual.
 At rest the image keeps the snapshots with upstream-compatible derived-build
@@ -522,9 +554,17 @@ and runs:
 * `engine/tests/validate.sh`: toy programs byte-identical, original source rejected;
 * `engine/difftest/cases.sh`: dialect regression corpus;
 * `engine/difftest/zend-diff.sh`: PHP's own language tests (`Zend/tests`,
-  `tests/lang`, `ext/tokenizer/tests`; 5,633 cases on 8.5) run vanilla vs
-  scrambled, at runtime and at the opcode level; every difference must be a
-  listed by-design divergence.
+  `tests/lang`, `ext/tokenizer/tests`) run vanilla vs scrambled, at runtime and
+  at the opcode level; every difference must be a listed by-design divergence
+  or pass an exact dynamic-cause gate. The current gate handles only the
+  `Zend/tests/bug78406.php` runtime case: when a dialect lexeme contains `bug`,
+  it independently repeats that test's filtered include of its own transformed
+  source and requires the reconstructed stdout, stderr and exit status to
+  match the original mismatch byte for byte. A parser defect or any other
+  mismatch still fails. Listed divergences that no longer occur are reported in
+  `stale.txt` for cleanup; they are not confused with unexpected mismatches.
+  The corpus and language-test totals are run outputs, not fixed claims about
+  every future php-src archive.
 
 Publishing runs the same suites on the exact image before pushing it.
 

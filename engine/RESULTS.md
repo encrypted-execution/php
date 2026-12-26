@@ -1,11 +1,33 @@
 # Results
 
-> The sections up to "PHP 8.5 + Apache" record the PHP 8.3 results of the
-> first drop-in image (`php:8.3-cli-bookworm` base, built-in web server), whose
-> `docker/` and `scripts/` paths have since moved to `<version>/bookworm/apache/`
-> and `engine/tests/`. Current results are in the last section.
+> **Research provenance, organized by measurement date.** This file preserves
+> the original PHP 8.3 and early PHP 8.5 results; those numbers describe the
+> images and source heads named in each section, not a rerun at current `main`.
+> The maintained capability and security contract is in the top-level and engine
+> READMEs, the pinned `8.5/{trixie,bookworm}/apache/Dockerfile` files, and the
+> current workflows. Run outputs, rather than a historical count copied from
+> this file, are authoritative for a new validation run.
+>
+> Since the early measurements below, the merged engine added opt-in secret
+> open tags and grammar scrambling, per-layer logging and grammar-oracle
+> suppression, environment-only startup seed delivery, strict root-only dialect
+> permissions, in-place transformation for `fs.protected_regular`, and the
+> root-owned served-tree defaults with narrowly scoped writable exceptions.
+> `difftest/zend-diff.sh` also gained the exact `bug78406` self-rewrite
+> reconstruction gate and explicit reporting of stale known-divergence entries.
+> The retired Go pipeline's original findings remain below and under `legacy/`
+> for provenance; its publication workflows and unsupported security claims are
+> not current capabilities.
 
-All runs were reproducible via `scripts/validate.sh <factors> <seed>` and
+## Archived PHP 8.3 measurements
+
+The sections up to "PHP 8.5 + Apache" record the PHP 8.3 results of the
+first drop-in image (`php:8.3-cli-bookworm` base, built-in web server), whose
+`docker/` and `scripts/` paths have since moved to the versioned Apache layout
+and `engine/tests/`. The command names and repository paths in these archived
+paragraphs are historical and are not links to current files.
+
+All runs were then reproducible via `scripts/validate.sh <factors> <seed>` and
 `scripts/dropin-test.sh <factors> <seed>` on PHP 8.3 (official
 `php:8.3-cli-bookworm` base), arm64.
 
@@ -76,9 +98,10 @@ chain. `scripts/dropin-test.sh all demo1`:
 ## Full scrambled WordPress (real-world proof)
 
 The same scrambler + transformer, repackaged over `php:8.3-apache` with
-mysqli/pdo_mysql, run a complete WordPress 6.7 under the private dialect. From
-the `encrypted-execution/wordpress` repo (`scrambled/`), `./test.sh` builds the image, boots it with
-mariadb, installs WordPress over HTTP, and checks the site — **8/8 pass** with
+mysqli/pdo_mysql, ran a complete WordPress 6.7 under the private dialect. In
+the `encrypted-execution/wordpress` repository's then-existing `scrambled/`
+layout, `./test.sh` built the image, booted it with
+mariadb, installed WordPress over HTTP, and checked the site — **8/8 pass** with
 `SCRAMBLE_FACTORS=all` across independent seeds (`wp-all1`, `wp-all2-xyz`):
 
 - install completes under the dialect
@@ -99,7 +122,7 @@ every edge case in the table above.
 - The transformer runs under a **vanilla** `php.vanilla` snapshot; only the
   scrambled interpreter executes already-transformed code.
 
-## PHP 8.5 + Apache (`8.5/bookworm/apache`)
+## Archived PHP 8.5 + Apache measurements (2026-12-21)
 
 `FROM php:8.5-apache-bookworm` (PHP 8.5.14), all factors, scrambled mod_php +
 CLI, arm64 (Docker Desktop, Apple silicon), 2026-12-21. Every number below is
