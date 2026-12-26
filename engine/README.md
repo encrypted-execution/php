@@ -27,7 +27,7 @@ per-site JavaScript dialect in a Chrome fork is planned future work. See
 - `scrambler/`   — Rust tool: picks the dialect, patches the Zend scanner (and `zend_API.c`, below), emits `token-map.json`. `--strict` (used by the images) fails on any patch site it cannot find, so a PHP version whose sources moved never yields a partial dialect.
 - `transformer/` — PHP tool: rewrites application source into the dialect using PHP's own tokenizer (run by the vanilla CLI).
 - `scripts/ee-build-dialect.sh` — resets the patched sources, runs the scrambler, regenerates the scanner, recompiles only the scanner, `zend_API` and tokenizer objects (in parallel; `--scanner-opt O1` for the per-container rebuild) and relinks only the CLI and `libphp.so`, installs `php.scrambled` + `libphp.so.scrambled` + the token map (refuses to install an interpreter that still accepts vanilla PHP). Used at image build time (baked dialect) and by the entrypoint at each container's first start (per-container dialect).
-- `scripts/docker-ee-entrypoint.sh` — the images' entrypoint: builds the container's own dialect on first start (default; `SCRAMBLE_DIALECT=baked` skips it), swaps in the scrambled interpreter, self-checks it (fail closed), transforms `/usr/local/lib/php` (PEAR/pecl) and a deep copy of the app, points Apache at the copy.
+- `scripts/docker-ee-entrypoint.sh` — the images' entrypoint: builds the container's own dialect on first start (default; `SCRAMBLE_DIALECT=baked` skips it), swaps in the scrambled interpreter, self-checks it (fail closed), transforms `/usr/local/lib/php` (PEAR/pecl) and a deep copy of the app, points Apache at the copy. Excluded data paths are symlinks; the rest becomes `root:root` `0755`/`0644` (`0755` for executable files) unless `EE_SERVED_WRITABLE=true` explicitly keeps source modes. Dialect material is hardened, `php.vanilla` is root-only `0700`, and both seeds are unset before the requested command.
 - `tests/`       — image tests: `apache-test.sh` (Apache/HTTP/PEAR suite), `per-container-test.sh` (two containers, two dialects, cross-dialect rejection), `dropin-test.sh` (HTTP vanilla-vs-scrambled + injection), `validate.sh` (toy programs), `grammar-test.sh` (grammar seeds, negative/control/cross-container), `grammar-conflicts-test.sh` (LALR(1) proof over every grammar), `flag-off-identity-test.sh` (opt-in flags off = published image).
 - `difftest/`    — differential tests against vanilla PHP (below).
 - `toy/`         — validation programs and demo apps.
@@ -158,12 +158,17 @@ toys and the regression corpus over several grammar seeds, with negative,
 control and cross-container checks.
 
 ## Validated on real software
-Beyond the toys, the exact same scrambler + transformer run a **full scrambled
-WordPress 6.7** (keywords + operators + symbols + close tag, mysqli/Apache
-mod_php) — install, front page, admin, and REST API all serve correctly under
-the private dialect. See the [`scrambled/`](https://github.com/encrypted-execution/wordpress/tree/main/scrambled) dir of the `encrypted-execution/wordpress` repo for that drop-in image and
-its `test.sh`. The real codebase is what surfaced the literal-form edge cases
-listed above.
+Beyond the toys, the current downstream image runs **WordPress 7.2** with all
+lexical factors, secret open tags and grammar scrambling enabled by default.
+Its CI covers installation and authenticated/admin/REST responses, plugins and
+themes, injection and cross-container controls, non-Apache startup and `docker
+exec`, a nonempty core compile differential, and 40 grammar seeds (120 exact
+grammar-on plus 120 exact grammar-off file checks). A three-way stock /
+EE-off / EE-scrambled differential exercises six plugins over exactly 50 routes;
+see [`encrypted-execution/wordpress`](https://github.com/encrypted-execution/wordpress#what-ci-proves)
+and its `tests/` workflows. The earlier WordPress 6.7 measurements are retained
+as dated research provenance in `RESULTS.md`, not presented as the current test
+suite. Real WordPress use is what surfaced the literal-form edge cases above.
 
 ## Differential testing (`difftest/`)
 Vanilla PHP is the oracle: a program run under vanilla PHP and the same program
@@ -188,6 +193,19 @@ upstream-compatible at-rest permissions before the entrypoint runs.
   low entropy (small random ranges, stack-depth limits) are listed in
   `zend-nondeterministic.txt` and excluded from the runtime comparison only, on
   top of the automatic flaky detection. Every PR (toy-validation job).
+  A listed entry that stops diverging is exported to `stale.txt` as informational
+  cleanup evidence. An unlisted difference fails unless an exact layer-specific
+  gate accounts for it. For self-rewritten source the accepted case is only
+  `Zend/tests/bug78406.php` at runtime: this test filters
+  its own transformed source, and `self-rewrite-gate.sh` independently replays
+  that filtered include in a fresh process and requires byte-identical stdout,
+  stderr and exit status. The gate first requires the known vanilla result, a
+  scrambled parse error, and an actual `bug` substring in a dialect replacement;
+  it does not blanket-ignore self-rewriting tests or parser mismatches.
+  Separately, grammar-on accepts only already-invalid vanilla syntax-error
+  tests whose differences consist exclusively of parse-error lines on both
+  sides and whose exit-status comparison is unchanged. Any remaining
+  unexpected mismatch fails.
 * `corpus-diff.sh`: lint + opcode differential over any PHP tree
   (`-v SRC:/corpus`).
 
@@ -200,9 +218,11 @@ mkdir -p /tmp/z && docker run --rm -v "$PWD/engine/difftest:/difftest:ro" -v /tm
 # RESULT: PHP language-test differential clean
 ```
 
-The same suites (plus WordPress/plugin and WordPress-PHPUnit differentials)
-run in `encrypted-execution/wordpress` (`scrambled/difftest/`), where they were
-developed; the scrambler, transformer and corpus are shared.
+Related WordPress core, plugin and theme compile differentials, plus the
+three-way live plugin differential, run in
+[`encrypted-execution/wordpress/tests/difftest/`](https://github.com/encrypted-execution/wordpress/tree/main/tests/difftest),
+where the differential approach was developed. The unused WordPress-PHPUnit
+convenience path was removed; it is not part of the current proof surface.
 
 ## Limitations (by design)
 The dialect applies to source transformed before it runs. Anything that

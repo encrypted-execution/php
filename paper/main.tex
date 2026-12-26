@@ -48,35 +48,40 @@ and declaration forms in the Zend parser grammar---49,152 possible
 grammars (15.58 bits), every one verified LALR(1) with no new
 conflicts---so statement structure, not only spelling, is private
 per container, while semantic actions are only renumbered and the
-AST and opcodes remain vanilla PHP's. Application source is
-rewritten into the dialect by a token-aware transformer at container
-start; the scrambled interpreter then parses only that dialect.
-Stock PHP text---an uploaded web shell, an \texttt{eval}'d payload, a
-tampered plugin file---fails at parse time, before any of it runs.
+AST and opcodes remain vanilla PHP's. Opt-in secret open/echo tags
+add an entry-point layer. Application source is rewritten by a
+token-aware transformer at container start; untransformed stock PHP
+text then fails at parse time, before it runs.
+
+The merged implementation also keeps seed delivery out of process
+arguments, removes both seeds before serving, restricts the vanilla
+interpreter and dialect map to root, makes the served tree root-owned
+and non-writable by the web server except explicitly excluded data
+paths, and rewrites copied files in place so
+\texttt{fs.protected\_regular} cannot turn transformation into a
+partial deployment. Its strict vanilla/scrambled differentials include
+an exact reconstruction of the one accepted self-rewriting-test case;
+other unexpected mismatches fail. Grammar parse errors omit expected
+token lists and vanilla token names, and are hidden from clients by
+default because line numbers remain an adaptive oracle.
+
 This is instruction-set randomization (ISR) for an interpreted
-language, in the line of Kc, Keromytis, and Prevelakis, extended from
-keywords to the full lexical surface, symbols and statement
-terminators included, and from spelling to statement structure. We document the mechanism, map the residue
-that cannot move because the Zend scanner/compiler recognizes it by
-hard-coded C or literal-string checks, and evaluate: unmodified
-WordPress 7.2 (1,684 PHP files) transforms with zero failures and
-every transformed file lints clean under the scrambled interpreter,
-with grammar scrambling enabled as well as without it (1,172 files
-restructured in the grammar-on run we report); code transformed
-lexically only, in vanilla statement order, is rejected by the
-grammar-scrambled parser;
-40 of 40 code-bearing canonical payload patterns that parse under
-stock PHP fail to parse under the dialect (the only survivors of a
-46-pattern suite contain no statement at all); and in a direct
-parse-only lint of a public web-shell corpus, 213 of the 216 files
-that parse under stock PHP fail to parse under the dialect
-(98.6\%), the three survivors containing no PHP open tag at all---so
-among code-bearing, stock-parseable shells the rate is 213/213. The defense is a moving-target /
-code-diversity mechanism, not a confidentiality boundary: an attacker
-who can read the transformed application source can recover the
-dialect, and we state that boundary plainly. The implementation is
-open source as drop-in replacements for the official
-\texttt{php:8.5-apache} and \texttt{wordpress:php8.5-apache} images.
+language, following Kc, Keromytis, and Prevelakis, extended across the
+supported lexical factor set and statement structure. It is
+source-level lexical binding, not cryptographic authorization: source
+placed in the operator-controlled input tree is authorized by the
+deployment, and readable transformed code is dialect evidence. In the
+\emph{original recorded evaluation}, unmodified WordPress 7.2 (1,684
+PHP files) transformed and linted with zero failures both without and
+with grammar scrambling (1,172 files restructured in the latter);
+40/40 code-bearing canonical payloads and 213/213 code-bearing,
+stock-parseable public-corpus shells failed to parse. Current
+repository-reported CI separately covers a three-way stock / EE-off /
+EE-scrambled WordPress differential with six plugins over exactly 50
+routes and 40 grammar seeds with exact on/off counts. These are dated
+evidence sets, not a claim of a new measurement run for this live-web
+revision. The implementation is open source as drop-in replacements
+for \texttt{php:8.5-apache} and \texttt{wordpress:php8.5-apache}.
 \end{abstract}
 
 \section{Introduction}
@@ -140,11 +145,12 @@ is never the vanilla one (Section~\ref{sec:grammar}). The variant
 table was chosen so vanilla-ordered code is rejected, never silently
 reinterpreted, and all 49,152 grammars were checked exhaustively
 for LALR(1) conflicts.
-\item \textbf{Stock payloads do not parse.} On canonical payload
-patterns and in a direct parse-only lint of a public web-shell
-corpus, stock-parseable vanilla PHP code fails to parse under the
-dialect essentially always---213/213 code-bearing corpus files
-(Section~\ref{sec:evaluation}).
+\item \textbf{Stock payloads do not parse.} In the original recorded
+evaluation of canonical payload patterns and a direct parse-only lint
+of a public web-shell corpus, stock-parseable vanilla PHP code failed
+to parse under the dialect---213/213 code-bearing corpus files
+(Section~\ref{sec:evaluation}). This is measured rejection of
+untransformed text, not an authorization decision about provenance.
 \end{enumerate}
 
 We do not claim novelty for interpreted-language randomization; that
@@ -170,8 +176,9 @@ the adversary; the code is the secret.
 Here the operator is the defender and the code is the weapon. The
 adversary supplies stock PHP text through some injection or upload
 path---a vulnerable plugin, an unrestricted file upload, an
-\texttt{eval} of user input, a tampered file---and expects the
-interpreter to parse it. Nothing decrypts: the dialect \emph{is} the
+\texttt{eval} of user input, or a file modified outside the trusted
+pre-start source path---and expects the interpreter to parse it.
+Nothing decrypts: the dialect \emph{is} the
 language the interpreter speaks, and the payload is simply written
 in a language the target does not accept. Table~\ref{tab:inversion}
 summarizes the inversion.
@@ -194,11 +201,17 @@ direction of protection.}
 \label{tab:inversion}
 \end{table}
 
-\textbf{In scope:} stock (vanilla) PHP reaching the parser by any
-route---dropped files, uploads executed as PHP, \texttt{eval} of
-attacker strings, runtime-generated includes, tampered application
-files. All of these are the same event at the binding surface: text
-in the wrong dialect.
+\textbf{In scope:} untransformed stock (vanilla) PHP reaching the
+parser by any route---dropped files, uploads executed as PHP,
+\texttt{eval} of attacker strings, and runtime-generated includes.
+All of these are the same event at the binding surface: text in the
+wrong dialect. The transformer is deliberately an authorization
+boundary only in the operational sense that the operator chooses its
+input: anything placed in the trusted source tree before startup is
+transformed and can run. There is no signature, cryptographic
+provenance proof, or independent assessment of who authored that
+source; source-volume and derived-image access controls remain
+essential.
 
 \textbf{Out of scope, stated plainly:} an attacker who can read the
 transformed application source. The web-server user must be able to
@@ -251,9 +264,12 @@ Total & & 124 \\
 \caption{Scrambling factors. The PHP 8.3 dialect had 69 keywords and
 34 operators (120 lexemes); PHP 8.4 asymmetric-visibility modifiers
 (\texttt{public(set)} and kin) and the PHP 8.5 pipe operator
-\texttt{|>} account for the difference. Counts verified against the
-scrambler source and the published image's token map at the December
-2026 heads.}
+\texttt{|>} account for the difference. The current source tables have
+69 base keywords plus those three modifiers, 32 single-spelling base
+operator entries plus the two \texttt{!=}/\texttt{<>} spellings and
+pipe, twelve catch-all symbols plus the four braces/parentheses, and
+one close tag. The
+original published image's token map independently gave the same total.}
 \label{tab:factors}
 \end{table}
 
@@ -301,8 +317,9 @@ The scrambler runs with \texttt{--strict} in the images: any patch
 site it cannot find fails the build, so a PHP version whose sources
 moved never yields a partial dialect. The entrypoint likewise
 refuses to install an interpreter that still accepts vanilla PHP
-(fail closed), and the token map and scrambled binaries are
-root-only; the web-server user can execute but not read them.
+(fail closed). The token map is root-only \texttt{0600}, the scrambled
+module is unreadable to the web-server user, and the scrambled CLI is
+execute-only to that user (Section~\ref{sec:containment}).
 
 \subsection{Source transformation}
 
@@ -318,9 +335,16 @@ builds the container's dialect (scanner regeneration, incremental
 recompile of the scanner, \texttt{zend\_API}, and tokenizer objects,
 relink of CLI and Apache module), swaps in the scrambled
 interpreter, deep-copies the application, transforms the copy, and
-points Apache at it. Uploads remain the persistent, untransformed
-volume directory---which is precisely why a shell dropped there does
-not parse. Code added to the volume is transformed on restart;
+points Apache at it. Each existing destination file is rewritten with
+an \texttt{r+} (\texttt{O\_RDWR}, no \texttt{O\_CREAT}) handle rather
+than a create-and-replace sequence. Besides preserving identity until
+the later permission pass, this avoids \texttt{fs.protected\_regular}
+rejecting transformation of another uid's file in a world-writable
+sticky directory; a regression test covers that exact condition.
+Operator-selected \texttt{EE\_APP\_EXCLUDE} paths remain symlinks to
+persistent, untransformed data directories---which is precisely why a
+shell dropped in an upload directory does not parse. Code deliberately
+added to the trusted source volume is transformed on restart;
 installing code from the web admin at runtime is refused, because
 runtime-written PHP is vanilla until transformed.
 
@@ -329,9 +353,41 @@ An opt-in extension scrambles the open tag itself
 tags, and a vanilla \texttt{<?php} is either trapped as a parse error
 or treated as inert inline HTML, with a distinctive line written to
 the error log either way. It is off by default, for compatibility
-reasons discussed in Section~\ref{sec:residue}; the evaluation below
-uses the default.
+reasons discussed in Section~\ref{sec:residue}; the original
+independent evaluation below uses that default.
 
+\subsection{Runtime containment and dialect material}
+\label{sec:containment}
+
+The current merged image treats the generated served copy as code, not
+as application data. By default its non-symlinked contents become
+\texttt{root:root}: directories \texttt{0755}, files \texttt{0644}, and
+\texttt{0755} only where an execute bit was present. Thus
+\texttt{www-data} cannot create, modify, delete, rename, or chmod
+served code. Excluded paths are not followed and retain their source
+ownership and modes; they are the supported writable-data exception.
+The explicit \texttt{EE\_SERVED\_WRITABLE=true} opt-out instead retains
+source ownership and modes throughout the copy and logs a warning. It
+does not silently weaken the default.
+
+Dialect state is hardened independently. The state directory, patched
+build tree, pristine PEAR snapshot and \texttt{php.vanilla} are root
+\texttt{0700}; the token map and Apache modules are root \texttt{0600};
+and the scrambled CLI snapshots are root-owned \texttt{0711}, so
+\texttt{www-data} can execute but not read them. In particular, the
+unscrambled interpreter cannot be invoked by the web-server user to
+bypass the dialect. \texttt{SCRAMBLE\_SEED} reaches the startup build
+only through the environment, never as a process argument; the test
+observes that real build in \texttt{/proc}. Both
+\texttt{SCRAMBLE\_SEED} and \texttt{SCRAMBLE\_GRAMMAR\_SEED} are unset
+before Apache or a non-Apache command starts. Startup runs as root, so
+this is not a confidentiality claim against other root processes.
+
+These permissions reduce direct dictionary and binary disclosure and
+block the web-server user from changing the generated code. They do
+not change Section~\ref{sec:threat}'s central limit: the transformed
+source must remain readable by PHP and therefore provides readable
+evidence of the dialect to an arbitrary-file-read attacker.
 
 \subsection{Grammar scrambling: statement structure}
 \label{sec:grammar}
@@ -470,29 +526,42 @@ this empirical). Second, the residue is a compatibility surface, not
 only a security one: code that tokenizes or reads its own source
 (\texttt{token\_get\_all()}, \texttt{highlight\_file()}, regexes over
 file headers) sees the dialect. WordPress's \texttt{get\_file\_data()}
-header regex, for example, loses a plugin/template header written on
-the open tag's line when secret open tags are enabled; headers on
-their own line, the usual docblock form, are unaffected.
+header regex looks for a literal \texttt{<?php} before a same-line
+plugin/template header. The current transformer therefore moves a
+comment on the open tag's line onto its own line and emits a line
+directive before the next token; CI checks both header discovery and
+exact line numbers. Tools with other assumptions about the literal tag
+or original byte layout still see the difference.
 
 \section{Evaluation}
 \label{sec:evaluation}
 
-We grade evidence explicitly. \textbf{Independently verified here}
-(December 2026, this work): the published
-\texttt{ghcr.io/encrypted-execution/php:8.5-apache} image's vanilla
+We grade evidence explicitly and separate the original measurements
+from this live-web source update. \textbf{Independently verified in the
+original December 2026 evaluation}: the then-published
+\path{ghcr.io/encrypted-execution/php:8.5-apache} image's vanilla
 and scrambled PHP 8.5.14 binaries, extracted and run directly;
 mutual parse rejection on the repository's toy programs; WordPress
-7.2 transformation and lint sweeps; the payload suite; the corpus
-parse-only lint and census; and, for the grammar layer, a
-grammar-on dialect built from the December 23 repository head
-(scrambler and transformer from that head, overlaid on the published
-image's build tree, whose publish run was still in progress) and
-the same toy, WordPress, payload, and corpus experiments rerun
-under it. \textbf{Repository-reported}: containerized WordPress
-install/serve tests, the PHP language-test differential, plugin
-differentials, and timing on Apple-silicon Docker. We did not rerun
-the containerized suites; no Docker was available in the evaluation
-environment. Nothing below mixes the two grades without saying so.
+7.2 transformation and lint sweeps; the payload suite; and the corpus
+parse-only lint and census. The grammar-on repetition used the
+December 23 repository head named in the evidence record, with its
+scrambler and transformer overlaid on the earlier published image's
+build tree, and repeated those toy, WordPress, payload and corpus
+experiments. \textbf{Repository-reported}: containerized WordPress
+install/serve tests, PHP language-test differentials, plugin
+differentials, and timing measurements. The original evaluator did
+not rerun containerized suites because Docker was unavailable there.
+
+\textbf{Current-capabilities update:} the mechanisms and workflow
+contracts in this revision were audited against merged php commit
+\texttt{48b6ef76932bb8a80f9219ebe95b79631caec5c1} and wordpress
+commit \texttt{191440b572994a7aafa37724873aa8a448e11e4b}.
+They include the hardening and strict differential gates described
+above and below. This documentation update did not rerun the original
+payload/corpus experiments and does not relabel their results as new
+current-head measurements. Current CI totals and outcomes remain run
+artifacts; thresholds and exact oracle counts quoted below come from
+the checked-in harnesses.
 
 \subsection{Mutual rejection and transformation}
 
@@ -519,7 +588,8 @@ is not enough.
 
 \subsection{WordPress}
 
-Unmodified WordPress 7.2 from wordpress.org: 1,684 PHP files.
+The original independent experiment used unmodified WordPress 7.2 from
+wordpress.org: 1,684 PHP files at that archived input.
 Transformation into the image's dialect completed with
 \textbf{0 failures} in 10.1\,s wall-clock in the evaluation VM (one
 transformer process for the tree). A lint sweep of every transformed
@@ -531,33 +601,81 @@ not a request-latency measurement). With grammar scrambling
 enabled, the same 1,684 files transformed with \textbf{0 failures}
 (12.0\,s in our VM; 1,172 files contain line directives, i.e. were
 restructured) and every transformed file lints clean under the
-grammar-scrambled interpreter (0 failures). Repository-reported results go
-further: the WordPress image's test suite (35 checks) installs
-WordPress over HTTP under a per-container dialect and verifies
-installer, front page, admin, and REST responses, plugin activation
-(Hello Dolly and a volume-added plugin), injection probes planted in
-the docroot, uploads, \texttt{mu-plugins}, and a theme file (none
-execute; unscrambled controls all execute), cross-container
-rejection in both directions, and secret-open-tag trapping with log
-lines. A weekly differential activates WooCommerce, Yoast SEO,
-Jetpack, Elementor, Contact Form 7, and Akismet and compares 48
-pages and logs between vanilla and scrambled runs; a compile
-differential checks that every transformed WordPress core file
-compiles to the same opcodes as the original under vanilla. The
-earlier PHP 8.3 / WordPress 6.7 result (1,249 files, 0 failures,
-8/8 checks across two seeds) is likewise repository-reported.
-Plugin compatibility beyond the named set is not claimed.
+grammar-scrambled interpreter (0 failures). These counts belong to
+the original experiment record.
 
-The PHP engine's own differential (repository-reported) runs PHP's
-language tests (\texttt{Zend/tests}, \texttt{tests/lang},
-\texttt{ext/tokenizer/tests}; 5,633 cases on 8.5) vanilla vs
-transformed-and-scrambled at runtime and opcode level: 157 listed
-by-design divergences, 0 unexpected. The divergence categories are
-themselves informative---\texttt{eval} of vanilla strings (95),
-tokenizer behavior (36), halt-offset, multibyte, highlighting,
-memory accounting, runtime-generated files, short open tags,
-stream-wrapper sources---i.e., exactly the runtime-source surface of
+The current downstream WordPress image pins the WordPress 7.2 archive
+to the following SHA-256:
+\begin{center}\small
+\texttt{acacf7a3a824549863e0815ad0f6b2733af8e57483957d44144bf1ba0fa8fc40}
+\end{center}
+It records that digest as well as the full base-image digest and Git
+source revision in registry provenance. Its write-once provenance tags
+combine the complete source SHA with the complete base SHA-256 value;
+mutable version aliases are guarded separately. These are publication
+controls, not claims of a new Zenodo artifact.
+
+Current repository-reported PR validation installs WordPress over HTTP
+under a per-container dialect and checks installer, front-page, admin,
+and REST response bodies; plugin activation and same-line headers;
+untransformed injection probes in the docroot, uploads,
+\texttt{mu-plugins}, and a theme, with unscrambled positive controls;
+bidirectional cross-container rejection; secret-open-tag logging; and
+root-owned served-code and exception-path behavior. A separate startup
+suite exercises Apache and direct non-Apache commands, fresh and
+existing volumes, inline and file-based \texttt{WORDPRESS\_CONFIG\_EXTRA},
+and later root/\texttt{www-data} \texttt{docker exec}. The translated
+config is \texttt{root:www-data} \texttt{0640} under a
+\texttt{root:www-data} \texttt{0750} parent. A compile differential
+rejects empty or undersized corpora and missing artifacts. Forty
+grammar seeds across three core files require exactly 120 grammar-on
+checks and 120 exact grammar-off controls; generator and partial-count
+failures are fatal.
+
+The weekly live differential now runs three modes---independent stock
+WordPress, this image with scrambling off, and this image scrambled---so
+EE-off is not the only oracle. Each must activate exactly WooCommerce,
+Yoast SEO, Jetpack, Elementor, Contact Form 7 and Akismet, create a
+positive WooCommerce product identity, satisfy body/REST/business-data
+assertions on exactly 50 routes, and produce required result artifacts
+and normalized logs. The slow compile corpus requires at least 10,000
+PHP files from current WordPress, those plugins and two block themes.
+The earlier PHP 8.3 / WordPress 6.7 result (1,249 files, 0 failures,
+8/8 checks across two seeds) remains historical repository-reported
+provenance, not a description of the current image. Plugin
+compatibility beyond the named set is not claimed.
+
+The PHP engine's own differential runs PHP's language tests
+(\path{Zend/tests}, \path{tests/lang},
+\path{ext/tokenizer/tests}) vanilla against transformed-and-scrambled
+at runtime and opcode level. The original 8.5 run reported 5,633 cases,
+157 listed by-design divergences and no unexpected mismatch; the
+current PHP 8.5 base list still has 157 reviewed entries, with separate
+open-tag and grammar lists. Case totals and stale entries are emitted
+by each run rather than treated as constants. The original divergence
+categories were themselves informative---\texttt{eval} of vanilla
+strings (95), tokenizer behavior (36), halt-offset, multibyte,
+highlighting, memory accounting, runtime-generated files, short open
+tags, stream-wrapper sources---the runtime-source surface of
 Section~\ref{sec:residue}.
+
+The current gate has a deliberately narrow dynamic exception.
+\texttt{Zend/tests/bug78406.php} includes \texttt{\_\_FILE\_\_} through
+a filter replacing \texttt{bug} with \texttt{feature}; if a dialect
+replacement contains \texttt{bug}, that second include can change the
+observable result. \texttt{self-rewrite-gate.sh} first requires the
+known vanilla stdout/stderr/status and a scrambled parse error, then
+applies the same filter to the transformed file and independently runs
+the filtered include in a fresh process. It constructs the expected
+output from the original first include plus that fresh result and
+requires byte-exact stdout, stderr and exit status. Only that exact
+runtime case can enter \texttt{self-rewrite-auto.txt}. Grammar-on has a
+separate narrow filter only for tests already invalid under vanilla PHP:
+every differing output line on both sides must be a parse-error message,
+and the exit-status comparison must be unchanged. Any remaining
+unexpected mismatch fails. Listed divergences that no longer occur are
+reported in \texttt{stale.txt} for review, rather than inflating the
+pass result or hiding a new mismatch.
 
 \subsection{Payload suite}
 
@@ -642,8 +760,10 @@ for WordPress core alone in our slower VM). Grammar scrambling
 adds, repository-reported, about 0.3\,s to the per-container build
 on 4 CPUs (2.5\,s on one CPU, where the parser compile is serial)
 and roughly doubles transform time (WordPress core 1.2\,s to
-2.7\,s in their measurement; 12.0\,s in our VM). Runtime cost is
-none by construction: same AST, same opcodes. Scanner lexing cost was
+2.7\,s in their measurement; 12.0\,s in our VM). There is no intended
+steady-state semantic or opcode change: the AST and opcodes remain the
+same. That does not by itself prove byte-for-byte request timing;
+scanner input and source size differ. Scanner lexing cost was
 not measurable in the repository's \texttt{php\_strip\_whitespace}
 benchmark (-O1 scanner 0.19\,s vs -O2 0.22--0.43\,s over 27,195
 files). We did not measure request latency; the opcode-identical
@@ -662,16 +782,23 @@ dialect-compromising and rotate the container (new dialect) after
 such an incident, exactly as one rotates credentials.
 
 \textbf{Grammar is a small, leaky secret.} 15.58 bits is not
-brute-force resistance, and bison's verbose parse errors name the
-expected token, so an attacker who can see parse errors and already
-knows the spelling learns each construct's variant in a few probes
-each---tens of probes, not $2^{15.58}$. Keep
-\texttt{display\_errors} off in production; the images log parse
-errors, where they are a detection signal. Dropping the expecting
-list was not done, because it would change every syntax-error
-message. Minor grammar-layer updates were still pending when this
-revision was written; the mechanism and counts above are from the
-December 23 head and may gain coverage, not lose it.
+brute-force resistance. The current grammar-on parser suppresses
+bison's expected-token list and names keyword/punctuation tokens by
+their dialect spelling rather than their vanilla names. That closes
+single-message readout, but does not remove the line-number oracle: a
+candidate component order followed by a sentinel syntax error reveals
+whether the candidate parsed, requiring at most 17 probes across the
+construct table. Consequently, when a dialect has a scrambled grammar,
+the entrypoint forces \texttt{display\_errors=Off} by default while
+leaving \texttt{log\_errors=On}; only an explicitly recognized true
+\texttt{EE\_DISPLAY\_ERRORS} value re-enables client-visible errors for
+debugging and logs a warning. The measured HTTP check records no errors
+or oracle hits in 17 responses by default, against 17/17 visible errors
+and all constructs recovered in the debugging control. Anyone who can
+read logs or execute diagnostic PHP is already inside that trust
+boundary. With grammar scrambling off, the custom parser messages and
+forced display setting are not installed. Scanner bracket diagnostics
+can still disclose literal bracket spellings in grammar-off mode.
 
 \textbf{Guessing.} Keyword replacements are 9--11 characters over a
 36-symbol alphabet with a digit constraint; symbol replacements are
@@ -695,8 +822,10 @@ Some of that is the defense working as intended; some is breakage
 Code that reads its own source sees the dialect.
 \texttt{\_\_COMPILER\_HALT\_OFFSET\_\_} is correct for the
 transformed file but numerically different. Memory accounting
-differs slightly (larger source). Secret open tags additionally
-break same-line plugin/template header detection, as noted above.
+differs slightly (larger source). Secret open tags require the
+same-line header transformation described above; generic tools that
+still assume literal open tags or byte-identical source layout remain
+incompatible.
 
 \textbf{Scope.} One language, one runtime, however thoroughly.
 Shells, other interpreters, and bytecode runtimes are argued by
@@ -742,19 +871,52 @@ one-liner in the world is written in the wrong language.
 
 \section*{Availability and Evidence Record}
 
-Implementation: \texttt{github.com/encrypted-execution/php} and
-\texttt{github.com/encrypted-execution/wordpress} (MIT and GPL-2.0
-respectively, following upstream); images
-\texttt{ghcr.io/encrypted-execution/php:8.5-apache} and
-\texttt{ghcr.io/encrypted-execution/wordpress:php8.5-apache}.
-Experiment scripts and results for Section~\ref{sec:evaluation}
-(payload suite, corpus lint and census) accompany this paper's record.
-Repository heads inspected: php \texttt{4f61e0a9} (grammar
-scrambling, 23 December 2026) and wordpress \texttt{821b5378}
-(23 December 2026); the lexical evaluation was first run at php
-\texttt{39da1042} / wordpress \texttt{17b258f0} (22 December 2026)
-and rerun grammar-on as described. This paper documents the
-system; it is a defensive publication and timestamps the design.
+Implementation sources (see their PHP License/Apache-2.0 and GPL-2.0
+license notices respectively):
+\begin{center}\small
+\url{https://github.com/encrypted-execution/php}\\
+\url{https://github.com/encrypted-execution/wordpress}
+\end{center}
+Current supported images are
+\path{ghcr.io/encrypted-execution/php:8.5-apache} (trixie and the
+explicit bookworm variant, on amd64 and arm64) and
+\path{ghcr.io/encrypted-execution/wordpress:php8.5-apache}. The
+retired Go pipeline is not a supported alternative: it omitted
+short-echo and backtick coverage, exposed its dictionary, and fetched
+old source without integrity verification. Its source remains only as
+research/migration provenance; automatic image and build-tool
+publication has been removed.
+
+The generated PHP Dockerfiles pin each official multi-architecture base
+index by a version/suite-specific SHA-256 digest, and workflow actions
+are pinned by full commit SHA. These implementation references are
+checked into the repositories. Current maintained test entry points
+include \path{engine/difftest/zend-diff.sh},
+\path{engine/difftest/self-rewrite-gate.sh},
+\path{tests/difftest/wp-plugins.sh}, and
+\path{tests/grammar-seeds.sh}. The independently run payload suite,
+corpus lint and census in Section~\ref{sec:evaluation} are part of the
+original experiment narrative; this source update neither fabricates
+new result artifacts nor claims they were rerun.
+
+\textbf{Source heads and publication status.} Current mechanisms were
+audited at these merged-main heads (php includes changes \#29 and \#30;
+wordpress includes \#16 and \#17):
+\begin{center}\small
+php \texttt{48b6ef76932bb8a80f9219ebe95b79631caec5c1}\\
+wordpress \texttt{191440b572994a7aafa37724873aa8a448e11e4b}
+\end{center}
+The original independent lexical evaluation used php
+\texttt{39da1042} / wordpress \texttt{17b258f0}, and the original
+grammar-on repetition used php \texttt{4f61e0a9} / wordpress
+\texttt{821b5378}, all in December 2026. This file's later mechanism
+and validation-contract edits are \textbf{live-web source updates}
+against the merged heads; they do not create a new DOI, upload a new
+Zenodo version, or imply that a downloadable artifact has changed. A
+future uploaded PDF/source bundle would be the frozen original
+publication artifact at its own record/version, distinct from later
+live-web edits. Repository history timestamps the source; no
+PHP-paper DOI or Zenodo upload is asserted by this revision.
 
 \begin{thebibliography}{99}\small
 
@@ -777,12 +939,13 @@ protection mechanisms. \texttt{doc.dustri.org}, accessed December
 2026.
 
 \bibitem{ee_php} Encrypted Execution. \texttt{encrypted-execution/php}:
-private-dialect PHP images. \texttt{github.com/encrypted-execution/php},
-accessed December 2026.
+private-dialect PHP images.
+\url{https://github.com/encrypted-execution/php}, accessed December
+2026.
 
 \bibitem{ee_wordpress} Encrypted Execution.
 \texttt{encrypted-execution/wordpress}: WordPress on private-dialect
-PHP. \texttt{github.com/encrypted-execution/wordpress}, accessed
+PHP. \url{https://github.com/encrypted-execution/wordpress}, accessed
 December 2026.
 
 \bibitem{encrypted_linux} A.~Gore. Encrypted Linux: per-build ABI

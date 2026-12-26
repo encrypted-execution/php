@@ -189,7 +189,8 @@ Only symbol positions change, never which symbols a rule has or what its action
 computes. Every `$N` is renamed consistently, so each action receives the
 same values. The one change to an action is the `end_lineno` assignment
 (§3.1), which restores the vanilla value. Evidence: PHP's own language tests
-(`Zend/tests`, `tests/lang`, `ext/tokenizer/tests`; 5,737 files) compiled
+(`Zend/tests`, `tests/lang`, `ext/tokenizer/tests`; the run's `list.txt`
+records the archive-dependent total) compiled
 under vanilla and under the dialect give identical opcache dumps, apart from
 tests that do not parse in vanilla PHP either (§7).
 
@@ -367,10 +368,11 @@ are already spelled in the dialect, and it emits the dialect's `[`/`]` and
 `WORDPRESS_CONFIG_EXTRA`, PEAR and pecl are transformed through the same entry
 point, so they need nothing extra.
 
-## 6. Costs (measured)
+## 6. Costs (measured at grammar-layer introduction)
 
-Measured on PHP 8.5.14 (Debian trixie image, aarch64, Docker Desktop on a
-14-core host). Each figure is the mean of three runs after a warm-up.
+These are retained dated measurements on PHP 8.5.14 (Debian trixie image,
+aarch64, Docker Desktop on a 14-core host), not performance claims for a new
+source head or runner. Each figure was the mean of three runs after a warm-up.
 
 | | grammar off | grammar on | cost |
 |---|---|---|---|
@@ -419,14 +421,16 @@ gets none.
 * **Cross-container**: two containers with the same `SCRAMBLE_SEED` and
   different `SCRAMBLE_GRAMMAR_SEED` have identical spellings and different
   grammars. Each runs its own code and rejects the other's.
-* **WordPress 7.2** (`encrypted-execution/wordpress`, `latest/php8.5/apache`
-  built FROM a grammar-on image): its `tests/test.sh` passes, 34 of 34. That
-  covers install, front page, post, REST API and wp-admin bodies,
-  `WORDPRESS_CONFIG_EXTRA`, plugins, the planted-injection probes, two
-  containers with different dialects rejecting each other's payloads, and a
-  restart. 1,685 files transformed, 0 failures; 1,298 of them were
-  restructured (they contain line directives), and none fell back to vanilla
-  order.
+* **WordPress 7.2** (`encrypted-execution/wordpress`, `latest/php8.5/apache`)
+  now enables lexical scrambling, secret open tags and grammar scrambling by
+  default. Its current PR gate covers install/front-page/post/REST/admin
+  bodies, inline and file `WORDPRESS_CONFIG_EXTRA` through Apache, non-Apache
+  startup and later `docker exec`, plugins, planted-injection probes,
+  cross-container rejection and restart. A 40-seed test requires 120 grammar-on
+  file checks and 120 exact grammar-off controls, and the weekly three-way
+  differential exercises six plugins over exactly 50 routes. The earlier
+  grammar-introduction run recorded 1,685 transformed files and 1,298 files
+  with line directives; those are archived measurements, not current run totals.
 
 ## 8. Limits
 
