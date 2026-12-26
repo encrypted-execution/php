@@ -81,6 +81,22 @@ else
 fi
 cat "$KNOWN" "$KNOWN_OT" "$KNOWN_GR" | grep -v '^#' | cut -f1,2 | sort -u > $R/known.txt
 comm -23 $R/actual.txt $R/known.txt > $R/unexpected.txt
+comm -13 $R/actual.txt $R/known.txt > $R/stale.txt
+
+# A small number of tests rewrite their own source at runtime. Their expected
+# result depends on the dialect's spelling, so no static list can cover them.
+# Accept such a mismatch only after independently reproducing its exact cause.
+rm -f $R/self-rewrite-auto.txt
+if [ -s $R/unexpected.txt ]; then
+    while IFS=$'\t' read -r c kind; do
+        if env R="$R" W="$W" D="$D" DICT="$DICT" "$D/self-rewrite-gate.sh" "$c" "$kind"; then
+            printf '%s\t%s\n' "$c" "$kind" >> $R/self-rewrite-auto.txt
+        else printf '%s\t%s\n' "$c" "$kind"; fi
+    done < $R/unexpected.txt > $R/unexpected.tmp
+    mv $R/unexpected.tmp $R/unexpected.txt
+    [ -s $R/self-rewrite-auto.txt ] && echo "== self-rewritten source: mismatches reproduced byte-for-byte from the test's own filter: $(wc -l < $R/self-rewrite-auto.txt) ==" | tee -a $R/summary.txt
+fi
+
 rm -f $R/known-auto.txt
 if [ "$KNOWN_GR" != /dev/null ] && [ -s $R/unexpected.txt ]; then
     # Mechanically (the set depends on the grammar seed, so a list cannot be
