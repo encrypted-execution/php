@@ -524,8 +524,10 @@ When the dialect has a scrambled grammar, the entrypoint writes
 Errors still go to the log (`log_errors = On`, the image's
 `encrypted-execution-logging.ini`), where they are a detection signal: code
 written for another dialect, or vanilla code, fails to parse. Grammar-off
-containers are not touched. `EE_DISPLAY_ERRORS=on` keeps PHP's setting for
-debugging and logs a warning. The `zz-` file sorts after the usual conf.d
+containers are not touched. `EE_DISPLAY_ERRORS=on` (or another explicitly
+recognized true value) keeps PHP's setting for debugging and logs a warning.
+False and unrecognized values leave `display_errors = Off`; an unrecognized
+non-empty value also logs a warning. The `zz-` file sorts after the usual conf.d
 files, so a `php.ini` or an ordinary conf.d file does not turn display back on.
 
 Measured over HTTP (`grammar-errors-test.sh`): the running container's own

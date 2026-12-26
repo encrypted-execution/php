@@ -36,9 +36,10 @@
 #        config becomes SCRAMBLED_ROOT, and an APACHE_DOCUMENT_ROOT under
 #        APP_ROOT is remapped the same way (upstream's documented docroot knob)
 #     5. dialect secrecy: the token map, the build tree, the scrambled
-#        libphp.so and the pristine PEAR copy are root-only; the scrambled CLI
-#        is execute-only (0711); SCRAMBLE_SEED is removed from the environment
-#        Apache and PHP inherit. www-data cannot read the dialect material.
+#        libphp.so and the pristine PEAR copy are root-only; php.vanilla is
+#        root-only (0700), the scrambled CLI is execute-only (0711), and
+#        SCRAMBLE_SEED is removed from the environment Apache and PHP inherit.
+#        www-data cannot read the dialect material or run the vanilla CLI.
 #     Any failure aborts the container: it never serves vanilla PHP.
 #
 #   SCRAMBLE_ON_START=false (or 0/no/off)
@@ -119,12 +120,12 @@ harden_dialect() {
     local f php=() mod=()
     php=("$BINDIR/php.scrambled"); mod=("$MODDIR/libphp.so.scrambled")
     if [ "${1:-}" = live ]; then php+=("$BINDIR/php"); mod+=("$MODDIR/libphp.so"); fi
-    chown root:root "$STATE" "$EE_PHP_SRC" "$PHPLIB_PRISTINE" "${php[@]}" "${mod[@]}"
-    chmod 0700 "$STATE" "$EE_PHP_SRC" "$PHPLIB_PRISTINE"
+    chown root:root "$STATE" "$EE_PHP_SRC" "$PHPLIB_PRISTINE" "$VANILLA_PHP" "${php[@]}" "${mod[@]}"
+    chmod 0700 "$STATE" "$EE_PHP_SRC" "$PHPLIB_PRISTINE" "$VANILLA_PHP"
     chmod 0711 "${php[@]}"     # execute-only: www-data may run the CLI, not read it
     chmod 0600 "${mod[@]}"     # Apache loads modules as root, before forking workers
     [ ! -e "$TOKEN_MAP" ] || { chown root:root "$TOKEN_MAP"; chmod 0600 "$TOKEN_MAP"; }
-    for f in "$STATE" "$EE_PHP_SRC" "$PHPLIB_PRISTINE" "$TOKEN_MAP" "${php[@]}" "${mod[@]}"; do
+    for f in "$STATE" "$EE_PHP_SRC" "$PHPLIB_PRISTINE" "$TOKEN_MAP" "$VANILLA_PHP" "${php[@]}" "${mod[@]}"; do
         [ -e "$f" ] || continue
         case "$(stat -c '%u %a' "$f")" in
             "0 700"|"0 600"|"0 711") ;;
@@ -245,8 +246,8 @@ if ! is_off "${SCRAMBLE_ON_START:-true}"; then
                 log "per-container dialect: generating a fresh dialect and rebuilding the interpreter ..."
                 t0=$EPOCHREALTIME
                 rm -f "$STATE/per-container-dialect.pending"
-                ee-build-dialect --factors "${SCRAMBLE_FACTORS:-all}" --scanner-opt "${EE_SCANNER_OPT:-O1}" \
-                    ${SCRAMBLE_SEED:+--seed "$SCRAMBLE_SEED"} 2>&1 | sed 's/^/[encrypted-execution]   build: /' >&2 \
+                SCRAMBLE_SEED="${SCRAMBLE_SEED:-}" ee-build-dialect --factors "${SCRAMBLE_FACTORS:-all}" --scanner-opt "${EE_SCANNER_OPT:-O1}" \
+                    2>&1 | sed 's/^/[encrypted-execution]   build: /' >&2 \
                     || die "per-container dialect build failed"
                 secs="$(awk -v a="$t0" -v b="$EPOCHREALTIME" 'BEGIN { printf "%.1f", b - a }')"
                 # the marker is written only after the self-check below passes
@@ -272,9 +273,12 @@ if ! is_off "${SCRAMBLE_ON_START:-true}"; then
         log "grammar: scrambled ($(grep -c '^  "@grammar\.' "$TOKEN_MAP") constructs in this dialect's own order)"
         # a visible syntax error is a grammar oracle (its line tells whether a
         # candidate statement order parsed): errors go to the log only
-        if [ -n "${EE_DISPLAY_ERRORS:-}" ] && ! is_off "$EE_DISPLAY_ERRORS"; then
+        if is_on "${EE_DISPLAY_ERRORS:-}"; then
             log "WARNING: EE_DISPLAY_ERRORS=$EE_DISPLAY_ERRORS with a scrambled grammar: syntax errors shown to clients reveal the grammar (debugging only)"
         else
+            if [ -n "${EE_DISPLAY_ERRORS:-}" ] && ! is_off "$EE_DISPLAY_ERRORS"; then
+                log "WARNING: EE_DISPLAY_ERRORS='$EE_DISPLAY_ERRORS' not recognised: display_errors Off (use on to enable visible errors)"
+            fi
             printf '%s\n' '; encrypted-execution (docker-ee-entrypoint): this dialect has a scrambled grammar.' \
                 '; A syntax error shown to a client tells, by its line, whether a statement' \
                 '; order parsed: errors are logged only. EE_DISPLAY_ERRORS=on to show them.' \

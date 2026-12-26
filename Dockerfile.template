@@ -25,7 +25,10 @@
 #               (seconds), install the scrambled CLI + module as snapshots,
 #               dialect material root-only
 
-ARG PHP_BASE=php:%%VERSION%%-apache-%%SUITE%%
+# Reproducible default: the official multi-architecture index digest, mapped by
+# version/suite in apply-templates.sh. Builders may deliberately override this
+# with --build-arg PHP_BASE=<ref> to test a controlled upstream update.
+ARG PHP_BASE=php:%%VERSION%%-apache-%%SUITE%%@%%PHP_BASE_DIGEST%%
 
 # ---------------------------------------------------------------------------
 # (built on bookworm for every suite: the binary only needs glibc >= 2.36)

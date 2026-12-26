@@ -14,8 +14,35 @@ side by side:
   root: `docker build -f 8.5/trixie/apache/Dockerfile .`
 - `engine/` is shared by every version directory: the scrambler, the source
   transformer, the entrypoint, the tests and the differential-test corpus.
-- `legacy/go-pipeline/` is the deprecated Go-scrambler image; it only gets
-  fixes that keep its existing users working.
+- `legacy/go-pipeline/` is the deprecated Go-scrambler image. Its publication
+  workflows are retired: it must not be relied upon for injection protection,
+  and its execution pipeline should not receive new hardening work. Existing
+  published images and user content are untouched.
+
+## Updating the pinned official PHP base
+
+Every generated active variant has an overridable default of the form
+`php:<version>-apache-<suite>@sha256:<digest>` (the official multi-architecture
+registry index, not one architecture's manifest). To update it deliberately:
+
+1. Inspect the new upstream index and review the upstream change:
+
+   ```bash
+   docker buildx imagetools inspect php:8.5-apache-trixie \
+     --format '{{json .Manifest}}' | jq -r .digest
+   docker buildx imagetools inspect php:8.5-apache-bookworm \
+     --format '{{json .Manifest}}' | jq -r .digest
+   ```
+
+2. Replace the matching version/suite entry in `apply-templates.sh`; run
+   `./apply-templates.sh` and commit both generated Dockerfiles exactly as
+   regenerated. Do not change a generated file alone or restore a floating tag.
+3. Build and run the normal validation suites. A builder can test a controlled
+   upstream reference without changing the repository's reviewed default:
+   `docker build --build-arg PHP_BASE=php:8.5-apache-trixie@sha256:... ...`.
+
+Adding a version/suite directory also requires adding its reviewed digest entry;
+the generator intentionally fails rather than silently reusing another tag.
 
 ## Adding a PHP version
 

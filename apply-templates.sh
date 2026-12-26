@@ -12,7 +12,17 @@ rc=0
 for dir in [0-9]*/*/apache; do
     [ -d "$dir" ] || continue
     IFS=/ read -r version suite _ <<<"$dir"
-    out="$(sed -e "s/%%VERSION%%/$version/g" -e "s/%%SUITE%%/$suite/g" Dockerfile.template)"
+    # Official multi-architecture index digests, resolved with:
+    #   docker buildx imagetools inspect "php:$version-apache-$suite" \
+    #     --format '{{json .Manifest}}' | jq -r .digest
+    # Review upstream and update the relevant entry deliberately; never replace
+    # these with a floating tag. See CONTRIBUTING.md for controlled overrides.
+    case "$version/$suite" in
+        8.5/trixie) base_digest=sha256:482f5e761acf3dae9115046094165205ec33f6492de9d0f1fc714a634f2b2d5e;;
+        8.5/bookworm) base_digest=sha256:064db5d626d35853eb910647cc0dfd9baa94ea19420afab8664d7951711ab877;;
+        *) echo "no reviewed PHP_BASE digest for $version/$suite; add one to apply-templates.sh" >&2; exit 1;;
+    esac
+    out="$(sed -e "s/%%VERSION%%/$version/g" -e "s/%%SUITE%%/$suite/g" -e "s/%%PHP_BASE_DIGEST%%/$base_digest/g" Dockerfile.template)"
     if [ "$check" = 1 ]; then
         if [ "$out" != "$(cat "$dir/Dockerfile" 2>/dev/null)" ]; then
             echo "$dir/Dockerfile is out of date: run ./apply-templates.sh" >&2; rc=1
