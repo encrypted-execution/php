@@ -30,7 +30,8 @@ Full-Surface Lexical and Grammar Scrambling Against Code Injection}
 \author[1]{Archishmat Gore}
 \affil[1]{Unaffiliated \quad \texttt{me@archisgore.com} \quad ORCID 0009-0002-4098-4377}
 
-\date{December 2026}
+\date{Version 2.0 (draft revision, 27 December 2026)\\
+Version 1.0 published 23 December 2026, DOI 10.5281/zenodo.25582268}
 
 \begin{document}
 \maketitle
@@ -79,8 +80,8 @@ stock-parseable public-corpus shells failed to parse. Current
 repository-reported CI separately covers a three-way stock / EE-off /
 EE-scrambled WordPress differential with six plugins over exactly 50
 routes and 40 grammar seeds with exact on/off counts. These are dated
-evidence sets, not a claim of a new measurement run for this live-web
-revision. The implementation is open source as drop-in replacements
+evidence sets, not a claim of a new measurement run for this version
+2.0 revision. The implementation is open source as drop-in replacements
 for \texttt{php:8.5-apache} and \texttt{wordpress:php8.5-apache}.
 \end{abstract}
 
@@ -537,7 +538,7 @@ or original byte layout still see the difference.
 \label{sec:evaluation}
 
 We grade evidence explicitly and separate the original measurements
-from this live-web source update. \textbf{Independently verified in the
+from this version 2.0 source update. \textbf{Independently verified in the
 original December 2026 evaluation}: the then-published
 \path{ghcr.io/encrypted-execution/php:8.5-apache} image's vanilla
 and scrambled PHP 8.5.14 binaries, extracted and run directly;
@@ -602,7 +603,14 @@ enabled, the same 1,684 files transformed with \textbf{0 failures}
 (12.0\,s in our VM; 1,172 files contain line directives, i.e. were
 restructured) and every transformed file lints clean under the
 grammar-scrambled interpreter (0 failures). These counts belong to
-the original experiment record.
+the original experiment record. They are not the same denominator as
+the 1,685 transformed files (1,298 with line directives) recorded for
+the separate grammar-introduction run in
+\texttt{engine/docs/grammar-scrambling.md}: that is a different,
+repository-reported measurement set, with different transform times,
+and the two totals must not be conflated or averaged. No 1,686-file
+WordPress count appears in this repository's paper or docs; any such
+figure from elsewhere is not used here.
 
 The current downstream WordPress image pins the WordPress 7.2 archive
 to the following SHA-256:
@@ -613,7 +621,8 @@ It records that digest as well as the full base-image digest and Git
 source revision in registry provenance. Its write-once provenance tags
 combine the complete source SHA with the complete base SHA-256 value;
 mutable version aliases are guarded separately. These are publication
-controls, not claims of a new Zenodo artifact.
+controls for the implementation images, not a claim that this draft
+revision is already a new Zenodo version.
 
 Current repository-reported PR validation installs WordPress over HTTP
 under a per-container dialect and checks installer, front-page, admin,
@@ -909,14 +918,16 @@ wordpress \texttt{191440b572994a7aafa37724873aa8a448e11e4b}
 The original independent lexical evaluation used php
 \texttt{39da1042} / wordpress \texttt{17b258f0}, and the original
 grammar-on repetition used php \texttt{4f61e0a9} / wordpress
-\texttt{821b5378}, all in December 2026. This file's later mechanism
-and validation-contract edits are \textbf{live-web source updates}
-against the merged heads; they do not create a new DOI, upload a new
-Zenodo version, or imply that a downloadable artifact has changed. A
-future uploaded PDF/source bundle would be the frozen original
-publication artifact at its own record/version, distinct from later
-live-web edits. Repository history timestamps the source; no
-PHP-paper DOI or Zenodo upload is asserted by this revision.
+\texttt{821b5378}, all in December 2026. Version 1.0 of this paper
+was published on Zenodo on 23 December 2026 (DOI
+10.5281/zenodo.25582268; concept DOI 10.5281/zenodo.25582267). This
+file is the \textbf{version 2.0 draft revision} of 27 December 2026:
+its mechanism and validation-contract edits are source updates
+against the merged heads, and they do not by themselves create a new
+DOI, upload a new Zenodo version, or change the downloadable version
+1.0 artifact. A version 2.0 Zenodo record, if and when the author
+publishes one, will be a new version under the same concept DOI,
+distinct from both the version 1.0 artifact and later live-web edits.
 
 \begin{thebibliography}{99}\small
 
@@ -947,6 +958,11 @@ private-dialect PHP images.
 \texttt{encrypted-execution/wordpress}: WordPress on private-dialect
 PHP. \url{https://github.com/encrypted-execution/wordpress}, accessed
 December 2026.
+
+\bibitem{php_v1} A.~Gore. A Private Dialect of PHP: Full-Surface
+Lexical and Grammar Scrambling Against Code Injection. Zenodo
+preprint, version 1.0, 23 December 2026. DOI 10.5281/zenodo.25582268
+(concept DOI 10.5281/zenodo.25582267).
 
 \bibitem{encrypted_linux} A.~Gore. Encrypted Linux: per-build ABI
 scrambling as a binding-denial mechanism. Zenodo preprint, December

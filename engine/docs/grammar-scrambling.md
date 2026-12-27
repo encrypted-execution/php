@@ -380,7 +380,7 @@ source head or runner. Each figure was the mean of three runs after a warm-up.
 | the same, 1 CPU | 9.86 s | 12.35 s | +2.5 s (+25 %) |
 | bison on the patched grammar (with `--report=state,solved` for the check) | — | 0.24 s | |
 | transform of WordPress 7.2 core, 1,685 files, one process | 1.22 s | 2.68 s | +1.46 s (+120 %) |
-| interpreter at run time | | | none: same AST, same opcodes, opcache as before |
+| interpreter at run time | | | not measured: same AST, same opcodes, opcache as before, so no steady-state cost is expected — that is an inference from opcode identity, not a latency measurement |
 
 With several cores the cost is small: bison runs before the compile, and the
 parser object compiles in parallel with the scanner (at `-O1`, like the
@@ -431,6 +431,12 @@ gets none.
   differential exercises six plugins over exactly 50 routes. The earlier
   grammar-introduction run recorded 1,685 transformed files and 1,298 files
   with line directives; those are archived measurements, not current run totals.
+  That 1,685 is a different denominator from the 1,684 archived PHP files
+  (1,172 restructured grammar-on) in the paper's original independent
+  WordPress 7.2 experiment (`paper/main.tex`, version 1.0 DOI
+  10.5281/zenodo.25582268): separate runs, separate measurement sets, not to
+  be conflated. No 1,686-file WordPress count appears in this repository's
+  paper or docs.
 
 ## 8. Limits
 
