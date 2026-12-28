@@ -2,16 +2,18 @@
 
 Full-surface lexical and grammar scrambling against code injection.
 
-- `main.tex` — version 2.0 draft revision (27 December 2026) of the preprint
+- `main.tex` — version 2.0 (published 28 December 2026) of the preprint
   source (Archishmat Gore, Unaffiliated, CC BY 4.0).
 - `zenodo-packet.md` — version 2.0 metadata candidate and publication
   checklist.
 
-**Version 1.0 was published on Zenodo on 23 December 2026, DOI
-[10.5281/zenodo.25582268](https://doi.org/10.5281/zenodo.25582268)**
-(concept DOI 10.5281/zenodo.25582267). This directory is the draft
-version 2.0 revision; it is not yet a Zenodo version, and editing it does
-not change the downloadable version 1.0 artifact. Build locally with
+**Version 2.0 was published on Zenodo on 28 December 2026, DOI
+[10.5281/zenodo.25729321](https://doi.org/10.5281/zenodo.25729321)**
+(concept DOI 10.5281/zenodo.25582267). Version 1.0 was published on
+23 December 2026, DOI
+[10.5281/zenodo.25582268](https://doi.org/10.5281/zenodo.25582268).
+Editing this directory does not change the downloadable version 1.0 or
+2.0 artifacts. Build locally with
 `pdflatex main.tex` (twice for references); the generated PDF is not tracked.
 
 The original recorded evaluation (at the source heads identified in `main.tex`)
