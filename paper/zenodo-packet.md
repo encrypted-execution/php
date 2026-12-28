@@ -1,21 +1,30 @@
-# Zenodo packet — PHP private-dialect preprint candidate (NOT published)
+# Zenodo packet — PHP private-dialect preprint, version 2.0 draft (v1 published)
 
 ## Publication and artifact status
 
-- This is a **live-web source and metadata candidate**, not evidence of a Zenodo
-  deposit. No PHP-paper DOI is asserted here, and this documentation update did
-  not create or replace a Zenodo upload.
+- **Version 1.0 was published on Zenodo on 23 December 2026, DOI
+  10.5281/zenodo.25582268** (concept DOI 10.5281/zenodo.25582267). That frozen
+  record is the downloadable version 1.0 artifact; nothing here changes it.
+- This packet and the current `main.tex` are the **version 2.0 draft revision
+  of 27 December 2026**. Version 2.0 is not yet published on Zenodo; publishing
+  it (as a new version under the concept DOI) is the author's deliberate step,
+  not a side effect of editing this repository.
 - `main.tex` contains both the original, dated experiment narrative and current
   merged-main capability updates. Read and certify it before generating an
   upload artifact.
 - Build `main.pdf` from the certified `main.tex`; the PDF is not tracked in this
-  repository. If an upload is made later, that frozen PDF/source bundle is the
-  downloadable original publication artifact at its own record and version.
-  Subsequent edits to live `main` are live-web updates and must not be described
-  as changes to an already downloadable artifact.
+  repository. The frozen PDF/source bundle uploaded for version 2.0 will be that
+  version's downloadable artifact. Subsequent edits to live `main` are live-web
+  updates and must not be described as changes to an already downloadable
+  artifact.
 - The original independent payload/corpus measurements were not rerun for this
-  documentation update. Do not imply that current CI output is part of a frozen
+  revision. Do not imply that current CI output is part of a frozen
   original experiment record.
+- WordPress file counts: 1,684 is the original archived-input experiment in the
+  paper (1,172 restructured grammar-on); 1,685 (1,298 with line directives) is
+  the separate grammar-introduction run in `engine/docs/grammar-scrambling.md`.
+  Different denominators, different measurement sets — do not conflate. No
+  1,686-file count appears in this repository's paper or docs.
 
 ## Upload (only when intentionally publishing)
 
@@ -27,11 +36,11 @@
 - **Resource type:** Publication → Preprint
 - **Title:** A Private Dialect of PHP: Full-Surface Lexical and Grammar Scrambling Against Code Injection
 - **Creator:** Gore, Archishmat — ORCID 0009-0002-4098-4377 — Affiliation: Unaffiliated
-- **Publication date:** (date you actually publish)
+- **Publication date:** (date you actually publish version 2.0; version 1.0 was 2026-12-23)
 - **Publisher:** Zenodo
 - **Language:** English
 - **License:** Creative Commons Attribution 4.0 International (CC BY 4.0)
-- **Version:** 1.0 (candidate; assign deliberately at publication)
+- **Version:** 2.0 (draft revision 2026-12-27; version 1.0 DOI 10.5281/zenodo.25582268)
 
 ## Abstract (copy-paste; synchronized with the live source)
 
@@ -39,14 +48,15 @@ Code-injection defenses for interpreted languages usually try to recognize malic
 
 The merged implementation also keeps seed delivery out of process arguments, removes both seeds before serving, restricts the vanilla interpreter and dialect map to root, makes the served tree root-owned and non-writable by the web server except explicitly excluded data paths, and rewrites copied files in place so `fs.protected_regular` cannot turn transformation into a partial deployment. Its strict vanilla/scrambled differentials include an exact reconstruction of the one accepted self-rewriting-test case; other unexpected mismatches fail. Grammar parse errors omit expected token lists and vanilla token names, and are hidden from clients by default because line numbers remain an adaptive oracle.
 
-This is instruction-set randomization (ISR) for an interpreted language, following Kc, Keromytis, and Prevelakis, extended across the supported lexical factor set and statement structure. It is source-level lexical binding, not cryptographic authorization: source placed in the operator-controlled input tree is authorized by the deployment, and readable transformed code is dialect evidence. In the original recorded evaluation, unmodified WordPress 7.2 (1,684 PHP files) transformed and linted with zero failures both without and with grammar scrambling (1,172 files restructured in the latter); 40/40 code-bearing canonical payloads and 213/213 code-bearing, stock-parseable public-corpus shells failed to parse. Current repository-reported CI separately covers a three-way stock / EE-off / EE-scrambled WordPress differential with six plugins over exactly 50 routes and 40 grammar seeds with exact on/off counts. These are dated evidence sets, not a claim of a new measurement run for this live-web revision. The implementation is open source as drop-in replacements for `php:8.5-apache` and `wordpress:php8.5-apache`.
+This is instruction-set randomization (ISR) for an interpreted language, following Kc, Keromytis, and Prevelakis, extended across the supported lexical factor set and statement structure. It is source-level lexical binding, not cryptographic authorization: source placed in the operator-controlled input tree is authorized by the deployment, and readable transformed code is dialect evidence. In the original recorded evaluation, unmodified WordPress 7.2 (1,684 PHP files) transformed and linted with zero failures both without and with grammar scrambling (1,172 files restructured in the latter); 40/40 code-bearing canonical payloads and 213/213 code-bearing, stock-parseable public-corpus shells failed to parse. Current repository-reported CI separately covers a three-way stock / EE-off / EE-scrambled WordPress differential with six plugins over exactly 50 routes and 40 grammar seeds with exact on/off counts. These are dated evidence sets, not a claim of a new measurement run for this version 2.0 revision. The implementation is open source as drop-in replacements for `php:8.5-apache` and `wordpress:php8.5-apache`.
 
 ## Keywords
 
 PHP; instruction-set randomization; code injection; web shell; moving target defense; software diversity; lexical scrambling; grammar scrambling; WordPress; Zend scanner; binding denial
 
-## Related identifiers (optional)
+## Related identifiers
 
+- Is new version of: concept DOI 10.5281/zenodo.25582267 (version 1.0: DOI 10.5281/zenodo.25582268, published 2026-12-23)
 - Is supplement to / references: Encrypted Linux preprint, DOI 10.5281/zenodo.25435266 (a different work; not a DOI for this PHP paper)
 - Implementation: https://github.com/encrypted-execution/php
 - Implementation: https://github.com/encrypted-execution/wordpress
@@ -54,8 +64,8 @@ PHP; instruction-set randomization; code injection; web shell; moving target def
 ## Before publishing — check
 
 - [ ] Read `main.tex` and the generated `main.pdf`; compile cleanly and certify every number.
-- [ ] Preserve the distinction between the original independent measurements, current repository-reported tests, and this live-web update.
-- [ ] Decide: publish now as defensive timestamp, or provisional patent first if preserving patent optionality on new PHP-specific claims (code already public; see validation note).
+- [ ] Preserve the distinction between the original independent measurements, current repository-reported tests, and this version 2.0 revision.
+- [ ] Publish as a new version under concept DOI 10.5281/zenodo.25582267, version field 2.0 — do not create a separate record.
 - [ ] No dialect lexemes/token map in the paper (counts only), and no new runtime secret copied into the metadata.
 - [ ] Affiliation Unaffiliated (not Encrypted Execution, not Meta).
-- [ ] Record the actual upload date, DOI and frozen source revision only after the upload really exists.
+- [ ] Record the actual version 2.0 upload date, its DOI and frozen source revision only after the upload really exists.
